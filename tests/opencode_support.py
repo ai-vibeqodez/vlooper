@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import zstandard
-from pydantic import SecretStr
 
 from vlooper.agent.opencode import OpenCodeRunner
 
@@ -41,7 +40,7 @@ def read_transcript(path: Path) -> str:
 def make_runner(tmp_path: Path, binary: Path, **kwargs: Any) -> OpenCodeRunner:
     return OpenCodeRunner(
         data_dir=tmp_path / "data",
-        api_key=SecretStr("sk-child-test-key"),
+        provider_env=kwargs.pop("provider_env", {"DEEPSEEK_API_KEY": "sk-child-test-key"}),
         binary=str(binary),
         abort_grace_seconds=kwargs.pop("abort_grace_seconds", 0.2),
         watch_interval=kwargs.pop("watch_interval", 0.02),

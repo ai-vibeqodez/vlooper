@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 
 import pytest
-from pydantic import SecretStr
 
 from tests.fake_opencode import write_fake_opencode
 from tests.opencode_support import (
@@ -15,7 +14,8 @@ from tests.opencode_support import (
     text_event,
     tool_use,
 )
-from vlooper.agent.opencode import build_argv, opencode_env
+from vlooper.agent.opencode import build_argv
+from vlooper.agent.provider import opencode_env
 
 
 def test_build_argv_matches_contract() -> None:
@@ -60,12 +60,26 @@ def test_opencode_env_keeps_only_contract_and_opencode_values() -> None:
         "TG_BOT_TOKEN": "123:secret",
         "DB_DSN": "postgresql://u:p@h/db",
     }
-    env = opencode_env(source, SecretStr("new-key"))
+    env = opencode_env(
+        source,
+        {
+            "DEEPSEEK_API_KEY": "new-key",
+            "MODEL_API_KEY": "gateway-key",
+            "MODEL_BASE_URL": "https://tokenplan.su/v1",
+            "MODEL_DEFAULT": "gateway/model",
+            "MODEL_DEFAULT_ID": "model",
+            "GH_TOKEN_ENGINEER": "must-not-leak",
+        },
+    )
     assert env == {
         "PATH": "/bin",
         "HOME": "/data",
         "LANG": "C.UTF-8",
         "DEEPSEEK_API_KEY": "new-key",
+        "MODEL_API_KEY": "gateway-key",
+        "MODEL_BASE_URL": "https://tokenplan.su/v1",
+        "MODEL_DEFAULT": "gateway/model",
+        "MODEL_DEFAULT_ID": "model",
         "OPENCODE_X": "yes",
         "HTTP_PROXY": "http://proxy:8080",
         "https_proxy": "http://proxy:8080",

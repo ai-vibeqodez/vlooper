@@ -258,7 +258,7 @@ def _pipeline(
         )
     runner = OpenCodeRunner(
         data_dir=settings.data_dir,
-        api_key=settings.deepseek_api_key,
+        provider_env=settings.provider_env(),
         binary=str(binary),
         abort_grace_seconds=0.2,
         watch_interval=0.02,

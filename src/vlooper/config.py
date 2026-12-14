@@ -2,12 +2,14 @@
 
 from datetime import time
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_SUPPORTED_MODEL_PROVIDERS = frozenset({"deepseek", "gateway"})
 
 
 class Settings(BaseSettings):
@@ -18,7 +20,9 @@ class Settings(BaseSettings):
     db_dsn: str
     gh_token_engineer: SecretStr
     gh_token_reviewer: SecretStr
-    deepseek_api_key: SecretStr
+    deepseek_api_key: SecretStr | None = None
+    model_api_key: SecretStr | None = None
+    model_base_url: str | None = None
     tg_bot_token: SecretStr
     tg_allowed_user_ids: str
     tg_chat_id: int
@@ -61,11 +65,23 @@ class Settings(BaseSettings):
             raise ValueError("GitHub tokens must not be empty")
         return value
 
-    @field_validator("deepseek_api_key")
+    @field_validator("deepseek_api_key", "model_api_key")
     @classmethod
-    def _check_deepseek_key(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value().strip():
-            raise ValueError("DEEPSEEK_API_KEY must not be empty")
+    def _check_provider_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value().strip():
+            return None
+        return value
+
+    @field_validator("model_base_url")
+    @classmethod
+    def _check_model_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("MODEL_BASE_URL must start with http:// or https://")
         return value
 
     @field_validator("tg_bot_token")
@@ -104,6 +120,61 @@ class Settings(BaseSettings):
         _parse_digest_times(value)
         return value
 
+    @model_validator(mode="after")
+    def _check_model_providers(self) -> Self:
+        providers = self.model_providers
+        unknown = providers - _SUPPORTED_MODEL_PROVIDERS
+        if unknown:
+            raise ValueError(
+                "Unsupported model provider(s): "
+                f"{', '.join(sorted(unknown))}; use deepseek or gateway"
+            )
+        if "deepseek" in providers and self.deepseek_api_key is None:
+            raise ValueError("DEEPSEEK_API_KEY is required for deepseek/ models")
+        if "gateway" in providers:
+            if self.model_api_key is None:
+                raise ValueError("MODEL_API_KEY is required for gateway/ models")
+            if self.model_base_url is None:
+                raise ValueError("MODEL_BASE_URL is required for gateway/ models")
+        return self
+
+    @property
+    def model_providers(self) -> frozenset[str]:
+        return frozenset({self.model_default_provider, self.model_escalated_provider})
+
+    @property
+    def model_default_provider(self) -> str:
+        return _split_model(self.model_default)[0]
+
+    @property
+    def model_escalated_provider(self) -> str:
+        return _split_model(self.model_escalated)[0]
+
+    @property
+    def model_default_id(self) -> str:
+        return _split_model(self.model_default)[1]
+
+    @property
+    def model_escalated_id(self) -> str:
+        return _split_model(self.model_escalated)[1]
+
+    def provider_env(self) -> dict[str, str]:
+        """Environment variables that select providers and expose only their credentials."""
+        env = {
+            "MODEL_DEFAULT": self.model_default,
+            "MODEL_ESCALATED": self.model_escalated,
+            "MODEL_DEFAULT_ID": self.model_default_id,
+            "MODEL_ESCALATED_ID": self.model_escalated_id,
+        }
+        if "deepseek" in self.model_providers and self.deepseek_api_key is not None:
+            env["DEEPSEEK_API_KEY"] = self.deepseek_api_key.get_secret_value()
+        if "gateway" in self.model_providers:
+            assert self.model_api_key is not None
+            assert self.model_base_url is not None
+            env["MODEL_API_KEY"] = self.model_api_key.get_secret_value()
+            env["MODEL_BASE_URL"] = self.model_base_url
+        return env
+
     @property
     def author_whitelist(self) -> frozenset[str]:
         return frozenset({self.owner_login, self.bot_login, self.reviewer_login})
@@ -115,6 +186,16 @@ class Settings(BaseSettings):
     @property
     def digest_time_objects(self) -> tuple[time, ...]:
         return _parse_digest_times(self.digest_times)
+
+
+def _split_model(value: str) -> tuple[str, str]:
+    provider, separator, model = value.partition("/")
+    if not separator or not provider or not model:
+        raise ValueError("Model must be provider/model[#variant]")
+    model_id = model.split("#", 1)[0]
+    if not model_id:
+        raise ValueError("Model id must not be empty")
+    return provider, model_id
 
 
 def _parse_digest_times(value: str) -> tuple[time, ...]:

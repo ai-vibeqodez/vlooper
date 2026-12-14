@@ -1,6 +1,6 @@
 [project]
 name = "vlooper"
-version = "2.0.1"
+version = "2.0.2"
 description = "Autonomous AI engineer: GitHub issues -> fork -> OpenCode -> pull request"
 readme = "README.md"
 requires-python = ">=3.12"

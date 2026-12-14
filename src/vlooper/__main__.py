@@ -46,7 +46,7 @@ async def _worker_loop(
         settings=settings,
         repos=repos,
         gh=gh,
-        runner=OpenCodeRunner(data_dir=settings.data_dir, api_key=settings.deepseek_api_key),
+        runner=OpenCodeRunner(data_dir=settings.data_dir, provider_env=settings.provider_env()),
         notify=notify,
         alert=alert,
         block=control.block,

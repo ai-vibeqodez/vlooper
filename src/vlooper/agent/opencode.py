@@ -11,10 +11,9 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from pydantic import SecretStr
-
 from vlooper.agent.guard import LoopGuard
 from vlooper.agent.process import ProcessGroup
+from vlooper.agent.provider import opencode_env
 from vlooper.agent.transcript import Transcript
 from vlooper.logging import redact
 from vlooper.models import RunOutcome, RunResult, RunUsage
@@ -22,24 +21,6 @@ from vlooper.models import RunOutcome, RunResult, RunUsage
 log = logging.getLogger(__name__)
 
 ProgressSource = Callable[[], Awaitable[str]]
-
-_ENV_NAMES = frozenset({"PATH", "HOME", "LANG", "DEEPSEEK_API_KEY"})
-_NETWORK_NAMES = frozenset(
-    {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"}
-)
-_ENV_PREFIXES = ("OPENCODE_", "XDG_")
-_ALLOWED_NAMES = _ENV_NAMES | _NETWORK_NAMES
-
-
-def opencode_env(source: Mapping[str, str], api_key: SecretStr) -> dict[str, str]:
-    """Keep only the contract environment plus OpenCode-specific variables."""
-    env = {
-        name: value
-        for name, value in source.items()
-        if name.upper() in _ALLOWED_NAMES or name.startswith(_ENV_PREFIXES)
-    }
-    env["DEEPSEEK_API_KEY"] = api_key.get_secret_value()
-    return env
 
 
 def build_argv(
@@ -99,20 +80,22 @@ class OpenCodeRunner:
         self,
         *,
         data_dir: Path,
-        api_key: SecretStr,
+        provider_env: Mapping[str, str],
         binary: str = "opencode",
         env: Mapping[str, str] | None = None,
         abort_grace_seconds: float = 10.0,
         watch_interval: float = 0.5,
     ) -> None:
-        if not api_key.get_secret_value().strip():
-            raise ValueError("OpenCode requires a non-empty DEEPSEEK_API_KEY")
+        if not any(
+            provider_env.get(name, "").strip() for name in ("DEEPSEEK_API_KEY", "MODEL_API_KEY")
+        ):
+            raise ValueError("OpenCode requires DEEPSEEK_API_KEY or MODEL_API_KEY")
         if abort_grace_seconds <= 0:
             raise ValueError("abort_grace_seconds must be positive")
         if watch_interval <= 0:
             raise ValueError("watch_interval must be positive")
         self._data_dir = data_dir
-        self._api_key = api_key
+        self._provider_env = dict(provider_env)
         self._binary = binary
         self._env = env
         self._abort_grace_seconds = abort_grace_seconds
@@ -164,7 +147,7 @@ class OpenCodeRunner:
         guard = guard if guard is not None else LoopGuard()
         transcript_path = self._data_dir / "logs" / str(task_id) / f"{run_id}.ndjson.zst"
         source = self._env if self._env is not None else os.environ
-        env = opencode_env(source, self._api_key)
+        env = opencode_env(source, self._provider_env)
         argv = build_argv(
             binary=self._binary,
             title=title,
