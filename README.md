@@ -18,10 +18,11 @@ v2 is a rewrite. The v1 tree is preserved in history under the `v1-final` tag.
 
 ## Status
 
-Phase 0 (OpenCode spike) is done. Phase 1 adds the skeleton: quality gate, configuration,
-JSON logging with redaction, PostgreSQL migrations, `/health` and `/metrics`, a Docker image
-and a local Compose stack. The GitHub layer, OpenCode runner, pipeline, review loop and
-Telegram interface are later phases.
+Phase 0 (OpenCode spike) and Phase 1 (skeleton) are done. Phase 2 adds the GitHub layer:
+an async `gh` wrapper with per-role tokens and rate-limit mapping, the T1–T4 scanner with
+author whitelist and watermarks, fork/clone/fetch/rebase/push helpers, draft PR
+create/reuse, reviewer posting, merge polling and the `ci_available` preflight. The OpenCode
+runner, pipeline, review loop and Telegram interface are later phases.
 
 ## Development
 
@@ -40,10 +41,15 @@ make down
 `postgresql://vlooper:vlooper@127.0.0.1:5433/vlooper_test`; set `VLOOPER_TEST_DB_DSN` to
 override it. The test refuses to run against a database whose name does not end in `_test`.
 
-Configuration comes from the environment; missing required values fail at startup. Phase 1
-only consumes `DB_DSN` (required), `HTTP_PORT` and `LOG_LEVEL`. The complete
+Configuration comes from the environment; missing required values fail at startup. The
+current code consumes `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER` (all required),
+plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login names and `REPOS_PATH`. The complete
 environment of the final release is listed in [.env.example](.env.example); each phase adds
 the fields it needs.
+
+Live GitHub checks against the lab repository are skipped unless `VLOOPER_LIVE_REPO` and
+`GH_TOKEN_ENGINEER` are set; `GH_TOKEN_REVIEWER` additionally enables the reviewer test:
+`VLOOPER_LIVE_REPO=vlooper-test-lab uv run pytest tests/test_github_live.py`.
 
 ## Deployment
 

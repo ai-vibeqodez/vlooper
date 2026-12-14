@@ -1,0 +1,202 @@
+"""Thin async wrapper around the `gh` CLI."""
+
+import asyncio
+import json
+import os
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any, NoReturn
+
+from vlooper.logging import redact
+
+
+class TokenRole(StrEnum):
+    ENGINEER = "engineer"
+    REVIEWER = "reviewer"
+
+
+class GhError(RuntimeError):
+    def __init__(self, message: str, *, returncode: int | None = None, stderr: str = "") -> None:
+        super().__init__(message)
+        self.returncode = returncode
+        self.stderr = stderr
+
+
+class GhAuthError(GhError):
+    pass
+
+
+class GhNotFoundError(GhError):
+    pass
+
+
+class GhRateLimitError(GhError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        reset_at: datetime | None = None,
+        returncode: int | None = None,
+        stderr: str = "",
+    ) -> None:
+        super().__init__(message, returncode=returncode, stderr=stderr)
+        self.reset_at = reset_at
+
+
+_PASSTHROUGH_ENV = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "GH_CONFIG_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+)
+
+
+def base_env() -> dict[str, str]:
+    """Variables gh/git need; the caller adds the credential."""
+    env: dict[str, str] = {}
+    for name in _PASSTHROUGH_ENV:
+        value = os.environ.get(name)
+        if value:
+            env[name] = value
+    return env
+
+
+class Gh:
+    def __init__(
+        self,
+        engineer_token: str,
+        reviewer_token: str,
+        *,
+        gh_bin: str = "gh",
+        timeout: float = 120.0,
+    ) -> None:
+        self._tokens = {
+            TokenRole.ENGINEER: engineer_token,
+            TokenRole.REVIEWER: reviewer_token,
+        }
+        self._gh_bin = gh_bin
+        self._timeout = timeout
+
+    async def run(
+        self,
+        args: Sequence[str],
+        *,
+        role: TokenRole = TokenRole.ENGINEER,
+        input_text: str | None = None,
+    ) -> str:
+        token = self._tokens[role].strip()
+        if not token:
+            raise GhAuthError(f"no GitHub token configured for role {role}")
+        returncode, stdout, stderr = await self._communicate(args, self._env(token), input_text)
+        if returncode != 0:
+            await self._raise_for(stderr or stdout, returncode, token)
+        return stdout
+
+    async def run_text(
+        self,
+        args: Sequence[str],
+        *,
+        role: TokenRole = TokenRole.ENGINEER,
+        input_text: str | None = None,
+    ) -> str:
+        return (await self.run(args, role=role, input_text=input_text)).strip()
+
+    async def run_json(
+        self,
+        args: Sequence[str],
+        *,
+        role: TokenRole = TokenRole.ENGINEER,
+        input_text: str | None = None,
+    ) -> Any:
+        output = await self.run(args, role=role, input_text=input_text)
+        try:
+            return json.loads(output)
+        except json.JSONDecodeError as exc:
+            raise GhError(f"gh returned invalid JSON: {redact(output[:200])}") from exc
+
+    def _env(self, token: str) -> dict[str, str]:
+        return {
+            **base_env(),
+            "GH_TOKEN": token,
+            "GH_PROMPT_DISABLED": "1",
+            "NO_COLOR": "1",
+        }
+
+    async def _communicate(
+        self, args: Sequence[str], env: dict[str, str], input_text: str | None
+    ) -> tuple[int, str, str]:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                self._gh_bin,
+                *args,
+                stdin=asyncio.subprocess.PIPE
+                if input_text is not None
+                else asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+            )
+        except OSError as exc:
+            raise GhError(f"cannot execute {self._gh_bin}: {exc}") from exc
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(input_text.encode() if input_text is not None else None),
+                timeout=self._timeout,
+            )
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise GhError(f"gh {' '.join(args[:2])} timed out after {self._timeout}s") from None
+        return (
+            proc.returncode or 0,
+            stdout.decode("utf-8", "replace"),
+            stderr.decode("utf-8", "replace"),
+        )
+
+    async def _raise_for(self, text: str, returncode: int, token: str) -> NoReturn:
+        message = redact(text.strip())
+        lower = text.lower()
+        if "rate limit" in lower:
+            reset_at = await self._rate_limit_reset(token)
+            raise GhRateLimitError(
+                message, reset_at=reset_at, returncode=returncode, stderr=message
+            )
+        if any(
+            marker in lower
+            for marker in (
+                "bad credentials",
+                "authentication",
+                "not logged in",
+                "http 401",
+                "requires authentication",
+            )
+        ):
+            raise GhAuthError(message, returncode=returncode, stderr=message)
+        if any(
+            marker in lower
+            for marker in ("not found", "could not resolve to a repository", "http 404")
+        ):
+            raise GhNotFoundError(message, returncode=returncode, stderr=message)
+        raise GhError(message, returncode=returncode, stderr=message)
+
+    async def _rate_limit_reset(self, token: str) -> datetime | None:
+        returncode, stdout, _ = await self._communicate(
+            ["api", "rate_limit", "--jq", ".resources.core.reset"], self._env(token), None
+        )
+        if returncode != 0:
+            return None
+        try:
+            return datetime.fromtimestamp(int(stdout.strip()), UTC)
+        except ValueError:
+            return None

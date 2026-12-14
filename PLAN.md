@@ -118,6 +118,12 @@ DoD: against the lab repository, a scripted call creates a fork (if missing), a 
 and a draft PR from `ai-vibeqodez` into `ai-warevo`; a second call reuses the PR; the
 reviewer token posts a review. Token absence/push denial is tested as a failure path.
 
+Status 2026-12-14: implemented. Fake-`gh`/fake-`git` tests cover the wrapper, scanner
+T1–T4, fork/PR operations and failure paths; the engineer-side live smoke created the fork,
+pushed a branch and a draft PR on `vlooper-test-lab` and reused the PR on a second call.
+The live reviewer-token review is pending the owner running `tests/test_github_live.py`
+with `GH_TOKEN_REVIEWER`. Awaiting review and merge.
+
 ## 4. Phase 3 — OpenCode runner
 
 Goal: one run of the agent is observable, bounded, and accounted.
