@@ -28,8 +28,8 @@ jobs:
     env:
       VLOOPER_TEST_DB_DSN: postgresql://vlooper:vlooper@127.0.0.1:5432/vlooper_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
         with:
           python-version: "3.12"
       - run: uv sync --frozen
