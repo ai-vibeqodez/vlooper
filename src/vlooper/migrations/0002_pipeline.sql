@@ -1,0 +1,2 @@
+ALTER TABLE runs ADD COLUMN reason TEXT;
+ALTER TABLE runs ADD COLUMN check_output TEXT;

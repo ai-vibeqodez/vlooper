@@ -201,6 +201,41 @@ async def start_branch(
     )
 
 
+async def checkout_existing_branch(
+    workspace: Path,
+    branch: str,
+    *,
+    login: str,
+    token: str,
+) -> bool:
+    """Check out a task branch already present locally or in the fork; False if absent."""
+    await _checked_git(["fetch", "origin", "--prune"], cwd=workspace, login=login, token=token)
+    local = await _run_git(
+        ["rev-parse", "--verify", f"refs/heads/{branch}"],
+        cwd=workspace,
+        login=login,
+        token=token,
+    )
+    if local[0] == 0:
+        await _checked_git(["checkout", branch], cwd=workspace, login=login, token=token)
+        return True
+    remote = await _run_git(
+        ["rev-parse", "--verify", f"refs/remotes/origin/{branch}"],
+        cwd=workspace,
+        login=login,
+        token=token,
+    )
+    if remote[0] != 0:
+        return False
+    await _checked_git(
+        ["checkout", "-B", branch, f"origin/{branch}"],
+        cwd=workspace,
+        login=login,
+        token=token,
+    )
+    return True
+
+
 async def rebase_onto_upstream(
     workspace: Path, default_branch: str, *, login: str, token: str
 ) -> None:

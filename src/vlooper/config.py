@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     reviewer_login: str = "senior-architect"
     repos_path: Path = Path("repos.yaml")
     data_dir: Path = Path("/data")
+    workspace_dir: Path = Path("/data/workspaces")
     model_default: str = Field(default="deepseek/deepseek-flash#high", min_length=1)
     model_escalated: str = Field(default="deepseek/deepseek-v4-pro#high", min_length=1)
     max_minutes: float = Field(default=90, gt=0)
@@ -32,6 +33,9 @@ class Settings(BaseSettings):
     max_repeated_tool_input: int = Field(default=3, ge=2)
     max_tokens: int = Field(default=3_000_000, ge=1)
     max_same_failure: int = Field(default=2, ge=2)
+    max_fix_rounds: int = Field(default=3, ge=0)
+    check_timeout: int = Field(default=900, ge=1)
+    poll_interval: int = Field(default=60, ge=1)
     http_port: int = Field(default=8090, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

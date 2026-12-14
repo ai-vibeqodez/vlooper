@@ -1,0 +1,230 @@
+"""Local git repositories and a scripted OpenCode binary for pipeline tests."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+import pytest
+from pydantic import SecretStr
+
+from tests.fakes import FakeTools
+from tests.opencode_support import step_finish, step_start, text_event
+from vlooper.agent.opencode import OpenCodeRunner
+from vlooper.config import ReposConfig, Settings
+from vlooper.github.client import Gh
+from vlooper.pipeline.task import StatusCallback, TaskPipeline
+
+
+def run_git(args: list[str], cwd: Path) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def init_git_repos(
+    tmp_path: Path, workspace: Path, *, with_test_script: bool = True
+) -> tuple[Path, Path]:
+    """Create bare upstream/fork and a clone at the task workspace; return both remotes."""
+    upstream = tmp_path / "upstream.git"
+    fork = tmp_path / "fork.git"
+    seed = tmp_path / "seed"
+    subprocess.run(
+        ["git", "init", "--bare", "-b", "main", str(upstream)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "clone", str(upstream), str(seed)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    (seed / "README.md").write_text("# Demo\n", encoding="utf-8")
+    if with_test_script:
+        test_script = seed / "test.sh"
+        test_script.write_text(
+            "#!/bin/sh\nif [ ! -f done.txt ]; then echo 'done.txt missing'; exit 1; fi\n"
+            "echo 'checks passed'\n",
+            encoding="utf-8",
+        )
+        test_script.chmod(0o755)
+    run_git(["add", "-A"], seed)
+    run_git(
+        [
+            "-c",
+            "user.name=seed",
+            "-c",
+            "user.email=seed@example.com",
+            "commit",
+            "-m",
+            "initial",
+        ],
+        seed,
+    )
+    run_git(["push", "origin", "main"], seed)
+    subprocess.run(
+        ["git", "clone", "--bare", str(upstream), str(fork)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    workspace.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "clone", str(fork), str(workspace)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    run_git(["remote", "add", "upstream", str(upstream)], workspace)
+    return upstream, fork
+
+
+def write_pipeline_opencode(
+    path: Path,
+    *,
+    log_path: Path,
+    events: list[dict[str, Any]],
+    write_after: int = 0,
+) -> Path:
+    """Fake OpenCode that writes done.txt after the Nth invocation."""
+    count_path = log_path.with_suffix(".count")
+    source = f"""#!{sys.executable}
+import json
+import sys
+from pathlib import Path
+
+events = {events!r}
+# JSON booleans in repr are valid Python constants.
+log_path = Path({str(log_path)!r})
+count_path = Path({str(count_path)!r})
+argv = sys.argv[1:]
+with log_path.open("a", encoding="utf-8") as handle:
+    handle.write(json.dumps(argv) + "\\n")
+count = int(count_path.read_text()) if count_path.exists() else 0
+count += 1
+count_path.write_text(str(count))
+if count > {write_after!r}:
+    Path("done.txt").write_text("done\\n", encoding="utf-8")
+for event in events:
+    print(json.dumps(event), flush=True)
+"""
+    path.write_text(source, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+BOT = "ai-vibeqodez"
+ORG = "ai-warevo"
+REPO = "demo"
+TITLE = "Fix the parser"
+BRANCH = "vlooper/1-fix-the-parser"
+PR_BRANCH = "vlooper/7-fix"
+PR_URL = "https://github.com/ai-warevo/demo/pull/7\n"
+
+
+def _settings(dsn: str, tmp_path: Path, *, max_steps: int = 60) -> Settings:
+    return Settings(
+        db_dsn=dsn,
+        gh_token_engineer=SecretStr("engineer-test-token"),
+        gh_token_reviewer=SecretStr("reviewer-test-token"),
+        deepseek_api_key=SecretStr("deepseek-test-key"),
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspaces",
+        check_timeout=10,
+        poll_interval=1,
+        max_steps=max_steps,
+    )
+
+
+def _rules(*, pr_comment: bool = False) -> list[dict[str, object]]:
+    rules: list[dict[str, object]] = [
+        {"args": ["repo", "view", f"{BOT}/{REPO}"], "stdout": {"name": REPO}},
+        {
+            "args": ["repo", "view", f"{ORG}/{REPO}"],
+            "stdout": {"defaultBranchRef": {"name": "main"}},
+        },
+        {
+            "args": ["issue", "view", "1"],
+            "stdout": {"title": TITLE, "body": "The parser fails."},
+        },
+        {"args": ["pr", "list"], "stdout": []},
+        {"args": ["pr", "create"], "stdout": PR_URL},
+        {"args": ["issue", "comment"], "stdout": ""},
+    ]
+    if pr_comment:
+        rules.append({"args": ["pr", "comment"], "stdout": ""})
+    return rules
+
+
+def _events(summary: str) -> list[dict[str, object]]:
+    return [
+        step_start(),
+        text_event(summary),
+        step_finish(cost=0.1, tokens={"input": 10, "output": 5}),
+    ]
+
+
+def _tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, pr_comment: bool = False
+) -> FakeTools:
+    tools = FakeTools(tmp_path)
+    tools.add("gh")
+    tools.install(monkeypatch)
+    tools.set_rules("gh", _rules(pr_comment=pr_comment))
+    return tools
+
+
+def _pipeline(
+    pool: asyncpg.Pool,
+    settings: Settings,
+    tmp_path: Path,
+    *,
+    events: list[dict[str, object]],
+    write_after: int = 0,
+    notify: StatusCallback | None = None,
+    binary: Path | None = None,
+) -> TaskPipeline:
+    if binary is None:
+        binary = write_pipeline_opencode(
+            tmp_path / "opencode",
+            log_path=tmp_path / "opencode.jsonl",
+            events=events,
+            write_after=write_after,
+        )
+    runner = OpenCodeRunner(
+        data_dir=settings.data_dir,
+        api_key=settings.deepseek_api_key,
+        binary=str(binary),
+        abort_grace_seconds=0.2,
+        watch_interval=0.02,
+    )
+    return TaskPipeline(
+        pool=pool,
+        settings=settings,
+        repos=ReposConfig(org=ORG, exclude=["vpsqa"]),
+        gh=Gh("engineer-test-token", "reviewer-test-token"),
+        runner=runner,
+        notify=notify,
+    )
+
+
+def _comment_bodies(tools: FakeTools, command: list[str]) -> list[str]:
+    bodies: list[str] = []
+    for call in tools.calls("gh"):
+        if call["argv"][:2] == command:
+            bodies.append(call["argv"][call["argv"].index("--body") + 1])
+    return bodies
+
+
+def _check_outputs(rows: list[asyncpg.Record]) -> list[str]:
+    return [row["check_output"] or "" for row in rows]

@@ -27,7 +27,14 @@ Phase 3 adds the OpenCode runner: the pinned V2 invocation, a filtered child env
 streaming NDJSON events with a redacted zstd transcript, cost/token accounting, and
 SIGTERM→SIGKILL abort. It also adds the loop guards (wall clock, steps, file progress,
 repeated tool input, tokens, repeated failures) and the implement/fix/review prompt
-templates. The task pipeline, review loop and Telegram interface are later phases.
+templates.
+
+Phase 4 adds the task pipeline and the worker loop: issue or PR task → workspace →
+OpenCode implementation → detected local checks → bounded fix rounds → commit, rebase and
+force-push to the fork → draft PR. It persists transitions, agent runs, check output tails
+and the OpenCode session; a single advisory-lock lease serialises work; a crash recovery
+pass stops interrupted tasks and pushes their WIP branch and draft PR. The review loop and
+Telegram interface are later phases.
 
 ## Development
 
@@ -49,7 +56,8 @@ override it. The test refuses to run against a database whose name does not end 
 Configuration comes from the environment; missing required values fail at startup. The
 current code consumes `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER` and
 `DEEPSEEK_API_KEY` (all required), plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login
-names, `REPOS_PATH`, `DATA_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED` and the loop limits.
+names, `REPOS_PATH`, `DATA_DIR`, `WORKSPACE_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED`,
+`MAX_FIX_ROUNDS`, `CHECK_TIMEOUT`, `POLL_INTERVAL` and the loop limits.
 The complete environment of the final release is listed in [.env.example](.env.example);
 each phase adds the fields it needs.
 

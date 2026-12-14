@@ -30,16 +30,24 @@ def test_migrations_are_idempotent() -> None:
 
         pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2)
         try:
-            assert await migrate(pool) == ["0001_init.sql"]
+            assert await migrate(pool) == ["0001_init.sql", "0002_pipeline.sql"]
             assert await migrate(pool) == []
             async with pool.acquire() as c:
                 rows = await c.fetch("SELECT filename FROM schema_migrations ORDER BY filename")
-                assert [row["filename"] for row in rows] == ["0001_init.sql"]
+                assert [row["filename"] for row in rows] == ["0001_init.sql", "0002_pipeline.sql"]
                 for table in ("tasks", "runs", "seen_comments", "tg_messages", "kv"):
                     exists = await c.fetchval(
                         "SELECT to_regclass($1) IS NOT NULL", f"public.{table}"
                     )
                     assert exists, table
+                run_columns = {
+                    row["column_name"]
+                    for row in await c.fetch(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'runs'"
+                    )
+                }
+                assert {"reason", "check_output"} <= run_columns
         finally:
             await pool.close()
 
