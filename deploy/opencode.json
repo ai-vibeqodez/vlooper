@@ -1,0 +1,5 @@
+{
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "deny" }
+  ]
+}

@@ -1,0 +1,48 @@
+# Local development stack. Production runs inside the vpsqa stack and receives DB_DSN
+# from there; this file exists so a checkout can be built and exercised.
+name: vlooper-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: vlooper
+      POSTGRES_PASSWORD: vlooper
+      POSTGRES_DB: vlooper_db
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vlooper -d vlooper_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  vlooper:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      DB_DSN: postgresql://vlooper:vlooper@postgres:5432/vlooper_db
+      HTTP_PORT: "8090"
+      LOG_LEVEL: INFO
+    ports:
+      - "127.0.0.1:8090:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - vlooper-data:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  vlooper-data:

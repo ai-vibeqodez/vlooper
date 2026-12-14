@@ -1,21 +1,17 @@
-# Python-generated files
-.pytest_cache/
+# Python
 __pycache__/
+*.py[oc]
+.venv/
 .mypy_cache/
 .ruff_cache/
-*.py[oc]
+.pytest_cache/
 build/
 dist/
-wheels/
-*.egg-info
-.coverage
-pylint_output.txt
-
-# Virtual environments
-.venv
+*.egg-info/
 
 # Secrets
 .env
 
-# Databases
+# Local data
+/data/
 vlooper.db

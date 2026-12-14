@@ -1,13 +1,3 @@
-"""Main entry point for vLooper."""
+"""vLooper v2 — autonomous AI engineer."""
 
-from vlooper.config import config
-from vlooper.core.exceptions import VLooperError
-from vlooper.infra.utils import run_command
-from vlooper.persistence.database import Database
-
-__all__ = [
-    "Database",
-    "VLooperError",
-    "config",
-    "run_command",
-]
+__version__ = "2.0.0"

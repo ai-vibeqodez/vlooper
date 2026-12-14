@@ -1,71 +1,56 @@
-#!/usr/bin/env python3
-"""Module documentation."""
+"""Entrypoint: configuration, database migrations, HTTP server, worker."""
 
-import argparse
-import os
-import sys
+import asyncio
+import logging
+import signal
 
-try:
-    from vlooper.core.orchestrator import VLooperOrchestrator
-except ImportError as exc:
-    raise ImportError(
-        "Could not import VLooperOrchestrator. "
-        "Ensure you are running from the project root."
-    ) from exc
+from aiohttp import web
 
-from vlooper.infra.logger import get_logger, setup_logging
+from vlooper.config import Settings, load_settings
+from vlooper.db import create_pool, migrate
+from vlooper.http import create_app
+from vlooper.logging import configure_logging
 
-logger = get_logger(__name__)
+log = logging.getLogger("vlooper")
 
 
-def get_tui_class() -> type | None:
-    """Returns the TUI class if available."""
+async def _worker_loop(stop: asyncio.Event) -> None:
+    # Phase 2 attaches the GitHub scanner here; until then the worker idles.
+    await stop.wait()
+
+
+async def _serve(settings: Settings) -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(signum, stop.set)
+
+    pool = await create_pool(settings.db_dsn)
     try:
-        # pylint: disable=import-outside-toplevel
-        from vlooper.ui.tui import VLooperTUI
-
-        return VLooperTUI
-    except ImportError:
-        return None
-
-
-def main(argv=None):
-    """Main entry point for the vLooper orchestrator."""
-    setup_logging()
-    parser = argparse.ArgumentParser(description="vLooper Orchestrator")
-    parser.add_argument("--tui", action="store_true", help="Run the TUI dashboard")
-    parser.add_argument(
-        "--retry-failed", action="store_true", help="Retry failed tasks from database"
-    )
-    args = parser.parse_args(argv)
-
-    if args.tui:
-        v_tui_class = get_tui_class()
-        if v_tui_class is None:
-            logger.error("TUI module not found.")
-            sys.exit(1)
-        app = v_tui_class()
-        app.run()
-        return
-
-    # Standard Orchestrator execution
-    if "GH_TOKEN" not in os.environ:
-        logger.warning(
-            "Warning: GH_TOKEN is not set. Some GitHub operations might fail."
-        )
-
-    orchestrator = VLooperOrchestrator()
-    orchestrator.run(retry_failed=args.retry_failed)
+        applied = await migrate(pool)
+        runner = web.AppRunner(create_app(pool))
+        await runner.setup()
+        await web.TCPSite(runner, "0.0.0.0", settings.http_port).start()
+        log.info("vlooper started", extra={"port": settings.http_port, "migrations": applied})
+        worker = asyncio.create_task(_worker_loop(stop), name="worker")
+        try:
+            await stop.wait()
+        finally:
+            stop.set()
+            await worker
+            await runner.cleanup()
+    finally:
+        await pool.close()
 
 
-def main_tui():
-    """Entry point specifically for the TUI dashboard."""
-    main(["--tui"])
-
-
-def main_retry():
-    """Entry point specifically for retrying failed tasks."""
-    main(["--retry-failed"])
+def main() -> None:
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    try:
+        asyncio.run(_serve(settings))
+    except Exception:
+        log.exception("vlooper stopped with an error")
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

@@ -1,101 +1,52 @@
-# 🔄 vLooper
+# vLooper v2
 
-<div align="center">
+Autonomous AI engineer for the `ai-warevo` GitHub organization. It watches issues and pull
+requests, implements the work with OpenCode in a fork, runs local checks, opens a draft pull
+request, gets an automated review, and hands the PR to the owner for merge. Telegram is the
+pager and the remote control.
 
-**🇬🇧 English • [🇷🇺 Русский](./docs/ru/README.md)**
+v2 is a rewrite. The v1 tree is preserved in history under the `v1-final` tag.
 
-</div> 
+## Contract and plan
 
----
+* [SPEC.md](SPEC.md) — the contract: actors, triggers, task lifecycle, GitHub protocol,
+  OpenCode invocation, checks, guards, storage, Telegram, security.
+* [PLAN.md](PLAN.md) — phase order, definition of done and verification for each phase.
+* [docs/OPENCODE-SPIKE.md](docs/OPENCODE-SPIKE.md) — Phase 0 spike: verified OpenCode V2
+  2.5.1 CLI, event stream, cost and config behaviour.
+* [AGENTS.md](AGENTS.md) — engineering rules for this repository.
 
-**vLooper** is a lightweight local automation orchestrator (Loop & Harness Engineering) that transforms the **Ollama + OpenCode** stack into an autonomous AI developer for GitHub organizations.
+## Status
 
-It scans organization-wide issues/PRs, pulls repositories locally, and runs a continuous "Write -> Test -> Fix" loop using `OpenCode` until the task is solved and a Pull Request is created.
+Phase 0 (OpenCode spike) is done. Phase 1 adds the skeleton: quality gate, configuration,
+JSON logging with redaction, PostgreSQL migrations, `/health` and `/metrics`, a Docker image
+and a local Compose stack. The GitHub layer, OpenCode runner, pipeline, review loop and
+Telegram interface are later phases.
 
----
+## Development
 
-## 🎯 How it Works (Agentic Git-Flow)
+Requirements: `uv` and Docker with Compose, Python 3.12 (`.python-version`).
 
-1.  **Trigger:** Create an Issue or PR in your organization and assign it to the bot.
-2.  **Discovery & Planning:** The `Scanner` identifies new tasks via GitHub CLI (`gh`). For each task, the `SchedulerService` immediately generates a sequence of atomic steps (e.g., *issue_fetcher* $\rightarrow$ *git_isolator*) stored in the database.
-3.  **Execution Loop:** The `Orchestrator` continuously pulls individual **Steps** from the DB. It identifies the correct agent via the `RoleRegistry` and executes it using a context-rich "Mission Brief" provided by the `Synthesizer`.
-4.  **Reactive Re-planning:** If a step fails (e.g., tests fail or linter errors are found), the `SchedulerService` can dynamically inject corrective steps (like *test_healer* or *ai_fixer*) into the task's queue to resolve the issue.
-5.  **Deliver:** Once all scheduled steps are completed successfully, the bot commits and pushes the branch, creating an automated **Pull Request**.
-
----
-
-## 📚 Documentation
-
-* [Project Architecture](./docs/en/architecture.md)
-
----
-
-## 🛠 Requirements
-
-*   **Python 3.10+** (managed via `uv`)
-*   **Ollama** (with a model like `gemma` running)
-*   **OpenCode CLI**
-*   **GitHub CLI (`gh`)** with appropriate permissions
-
----
-
-## 🚀 Quick Start
-
-### 1. Installation & Setup
-Clone the repository and install the environment using `uv`:
-
-```sh
-# Install dependencies and the project
-uv sync
-
-# Set up your GitHub Token (required)
-export GH_TOKEN=your_bot_token_here
+```bash
+make db-up    # local Postgres on 127.0.0.1:5433: vlooper_db + vlooper_test
+make ci       # ruff, mypy, pytest (migration test uses VLOOPER_TEST_DB_DSN)
+make up       # build and start Postgres + vlooper on 127.0.0.1:8090
+curl http://127.0.0.1:8090/health
+curl http://127.0.0.1:8090/metrics
+make down
 ```
 
-### 2. Running the Orchestrator
-To start the core engine that scans and processes tasks:
+`make ci` defaults to the local test database
+`postgresql://vlooper:vlooper@127.0.0.1:5433/vlooper_test`; set `VLOOPER_TEST_DB_DSN` to
+override it. The test refuses to run against a database whose name does not end in `_test`.
 
-```sh
-uv run vlooper
-```
+Configuration comes from the environment; missing required values fail at startup. Phase 1
+only consumes `DB_DSN` (required), `HTTP_PORT` and `LOG_LEVEL`. The complete
+environment of the final release is listed in [.env.example](.env.example); each phase adds
+the fields it needs.
 
-*Alternatively, run from source:* `python -m vlooper`
+## Deployment
 
----
-
-### 🛠 Specialized Commands
-
-**Retry Failed Tasks**  
-Instead of scanning GitHub for new tasks, specifically targets failed tasks in the local database. Useful after you've patched a bug that caused previous failures!
-
-```sh
-uv run vlooper-retry
-```
-
-**Monitoring (TUI Dashboard)**  
-To see what the agent is doing in real-time with a beautiful terminal interface, **open a second terminal** and run:
-
-```sh
-uv run vlooper-tui
-```
-*Note: The TUI is only a viewer. You must have the orchestrator running in a separate window to see any activity.*
-
----
-
-## 🛠 Development Commands
-
-Use these commands to maintain code quality and run tests during development:
-
-| Command | Description |
-| :--- | :--- |
-| `uv run check` | Run linters and formatters |
-| `uv run analyze` | Identify unused files and definitions |
-| `uv run pytest` | Execute the test suite |
-| `uv sync` | Synchronize local environment with `pyproject.toml` |
-
----
-
-## ⚠️ Important Notes
-
-*   **The Harness (Test Command):** For the loop to work, every repository must have a `./test.sh` in its root. This script should return `exit 0` on success and `exit 1` on failure.
-*   **Feedback Loop:** If you leave comments on a Pull Request, the bot will pick them up on its next scan and attempt to apply your requested changes!
+Production runs inside the `vpsqa` stack: it receives `DB_DSN`, `HTTP(S)_PROXY` and all
+secrets from the vpsqa Ansible vault. Those values are never committed here and never
+sent to the agent. See [SPEC.md](SPEC.md) §12, §14 and §17.
