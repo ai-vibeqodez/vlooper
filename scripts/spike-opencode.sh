@@ -40,6 +40,9 @@ if [ -z "${DEEPSEEK_API_KEY:-}" ]; then
   echo "no key, abort"
   exit 1
 fi
+# docker run -e NAME (without =value) copies from the process environment, so the
+# shell variable has to be exported or the container gets no key at all.
+export DEEPSEEK_API_KEY
 
 say "image"
 mkdir -p "$OUT/ctx" "$OUT/data" "$WORK"
