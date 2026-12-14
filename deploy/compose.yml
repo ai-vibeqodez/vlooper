@@ -47,7 +47,9 @@ services:
         condition: service_healthy
     read_only: true
     tmpfs:
-      - /tmp
+      # git's askpass helper runs as an executable script from /tmp; Docker's
+      # default tmpfs mount is noexec.
+      - /tmp:exec
     volumes:
       - vlooper-data:/data
       - ./providers.example.yaml:/etc/vlooper/providers.yaml:ro
