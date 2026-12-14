@@ -32,6 +32,10 @@ ACTIVE_STATES = (
     State.AWAITING_MERGE,
 )
 
+# Tasks waiting for the owner's merge survive a restart; merge polling finishes them.
+MERGE_WAIT_STATES = (State.READY, State.AWAITING_MERGE)
+RECOVERABLE_STATES = tuple(state for state in ACTIVE_STATES if state not in MERGE_WAIT_STATES)
+
 
 class StopReason(StrEnum):
     CRASH = "crash"

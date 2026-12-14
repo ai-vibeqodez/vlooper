@@ -201,7 +201,8 @@ re-asked once and then falls back to `request_changes` with the raw answer; the 
 cap stops the task; a guard trip during review stops it; a reviewer workspace edit is
 discarded and recorded as `reviewer_violation`. The reviewer uses the built-in `plan` agent
 and the escalated model, posts with the reviewer token, and only an approval marks the PR
-ready. Owner feedback (T2) and merge polling remain later phases. Verified locally:
+ready. Merge polling is now implemented; owner feedback (T2) and T4 remain later phases.
+Verified locally:
 `make ci` — 77 passed, 2 skipped. The live lab DoD run is pending the owner.
 
 ## 7. Phase 6 — Telegram
@@ -225,7 +226,7 @@ creation and task queueing; `/status`, `/logs`, `/stop`, `/retry`, `/hint`, `/pa
 `/resume`; status card reuse with 5 s throttling and stop/retry/open-PR buttons; stopped
 alerts; hint injection into the next agent prompt; TZ-aware digest scheduling and digest
 content. The auth/billing/disk alert triggers belong to the Phase 7 error and disk work;
-owner feedback (T2), merge polling and T4 remain later phases. Verified locally:
+owner feedback (T2) and T4 remain later phases. Verified locally:
 `make ci` — 97 passed, 2 skipped. The live Telegram DoD run is pending the owner.
 
 ## 8. Phase 7 — Hardening

@@ -401,9 +401,11 @@ Idempotency keys: `(repo, kind, number)` unique on `tasks`; PR lookup by head br
 comment watermark per PR. Every state transition is a single transaction. The single-task
 lease is `pg_try_advisory_lock` on a constant key, so two instances cannot run work.
 
-Crash recovery on boot: tasks in `PREPARING`…`AWAITING_MERGE` become `STOPPED` with
+Crash recovery on boot: tasks in `PREPARING`…`FIXING_REVIEW` become `STOPPED` with
 reason `crash`; if the workspace has changes they are committed and pushed, a draft PR is
 ensured, and Telegram is notified. `runs` rows still open are marked `interrupted`.
+Tasks waiting for merge (`READY`, `AWAITING_MERGE`) survive restarts and are finished by
+merge polling.
 
 Retention: workspaces pruned after 7 days or 10 tasks. Database backups are owned by the
 deployment stack (`vpsqa` dumps every database), not by vlooper.

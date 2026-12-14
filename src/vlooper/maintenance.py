@@ -1,4 +1,4 @@
-"""Scheduled housekeeping: workspace/log retention and the disk guard."""
+"""Scheduled housekeeping: workspace/log retention, the disk guard and merge polling."""
 
 import asyncio
 import contextlib
@@ -12,8 +12,11 @@ import asyncpg
 
 from vlooper.config import Settings
 from vlooper.db import tasks_in_states
+from vlooper.github.client import Gh
+from vlooper.github.pr import pr_status
+from vlooper.models import State
 from vlooper.pipeline.workspace import prune_workspaces, workspace_path
-from vlooper.state import ACTIVE_STATES
+from vlooper.state import ACTIVE_STATES, MERGE_WAIT_STATES, transition
 from vlooper.telegram.control import Control
 
 log = logging.getLogger(__name__)
@@ -71,6 +74,7 @@ class Maintenance:
         pool: asyncpg.Pool,
         settings: Settings,
         control: Control,
+        gh: Gh,
         alert: Callable[[str, str], Awaitable[None]] | None = None,
         check_interval: float = 60.0,
         prune_interval: float = 3600.0,
@@ -83,6 +87,7 @@ class Maintenance:
         self._pool = pool
         self._settings = settings
         self._control = control
+        self._gh = gh
         self._alert = alert
         self._check_interval = check_interval
         self._prune_interval = prune_interval
@@ -139,6 +144,33 @@ class Maintenance:
             )
         return removed_workspaces, removed_logs
 
+    async def poll_merges(self) -> None:
+        tasks = await tasks_in_states(self._pool, MERGE_WAIT_STATES)
+        for task in tasks:
+            if task.pr_number is None:
+                log.warning(
+                    "merge poll skipped: task has no pull request",
+                    extra={"task_id": task.id},
+                )
+                continue
+            try:
+                status = await pr_status(
+                    self._gh,
+                    task.repo,
+                    self._settings.org,
+                    task.pr_number,
+                )
+                if task.state is State.READY:
+                    await transition(self._pool, task.id, State.AWAITING_MERGE)
+                if status.merged:
+                    await transition(self._pool, task.id, State.DONE)
+                    log.info(
+                        "task completed after merge",
+                        extra={"task_id": task.id, "pr_number": task.pr_number},
+                    )
+            except Exception:
+                log.exception("merge poll failed", extra={"task_id": task.id})
+
     async def loop(self, stop: asyncio.Event) -> None:
         last_prune = float("-inf")
         while not stop.is_set():
@@ -146,6 +178,10 @@ class Maintenance:
                 await self.check_disk()
             except Exception:
                 log.exception("disk guard failed")
+            try:
+                await self.poll_merges()
+            except Exception:
+                log.exception("merge polling failed")
             now = time.monotonic()
             if now - last_prune >= self._prune_interval:
                 try:

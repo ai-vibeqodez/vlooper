@@ -25,6 +25,7 @@ from vlooper.pipeline.reviewer import Reviewer
 from vlooper.pipeline.workspace import prune_workspaces, workspace_path
 from vlooper.state import (
     ACTIVE_STATES,
+    RECOVERABLE_STATES,
     StopReason,
     task_lease,
     transition,
@@ -255,12 +256,12 @@ class TaskPipeline:
 
     async def recover(self) -> list[Task]:
         recovered: list[Task] = []
-        for task in await tasks_in_states(self._pool, ACTIVE_STATES):
+        for task in await tasks_in_states(self._pool, RECOVERABLE_STATES):
             async with task_lease(self._pool, task.id) as held:
                 if not held:
                     continue
                 current = await get_task(self._pool, task.id)
-                if current is None or current.state not in ACTIVE_STATES:
+                if current is None or current.state not in RECOVERABLE_STATES:
                     continue
                 stopped = await transition(
                     self._pool,

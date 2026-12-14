@@ -159,6 +159,7 @@ async def _serve(settings: Settings, repos: ReposConfig) -> None:
             pool=pool,
             settings=settings,
             control=control,
+            gh=gh,
             alert=telegram.notifier.alert,
             check_interval=float(settings.poll_interval),
         )

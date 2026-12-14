@@ -7,6 +7,7 @@ import pytest
 
 from tests.pipeline_support import REPO, _settings
 from vlooper.db import create_pool, insert_task
+from vlooper.github.client import Gh
 from vlooper.maintenance import Maintenance, prune_logs
 from vlooper.models import State
 from vlooper.telegram.control import Control
@@ -68,7 +69,12 @@ def test_maintenance_prunes_workspaces_and_logs_for_inactive_tasks(
                 transcript.write_text("old", encoding="utf-8")
                 _age(transcript, old)
 
-            maintenance = Maintenance(pool=pool, settings=settings, control=Control())
+            maintenance = Maintenance(
+                pool=pool,
+                settings=settings,
+                control=Control(),
+                gh=Gh("engineer-token", "reviewer-token"),
+            )
             workspaces, logs = await maintenance.prune(now=now)
             assert workspaces == [stale_workspace]
             assert active_workspace.exists()
@@ -100,6 +106,7 @@ def test_disk_guard_blocks_alerts_once_and_recovers(
                 pool=pool,
                 settings=settings,
                 control=control,
+                gh=Gh("engineer-token", "reviewer-token"),
                 alert=alert,
                 min_free_gib=5.0,
             )

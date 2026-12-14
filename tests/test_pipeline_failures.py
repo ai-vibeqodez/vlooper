@@ -16,7 +16,7 @@ from tests.pipeline_support import (
     review_events,
     run_git,
 )
-from vlooper.db import create_pool, insert_task, start_run
+from vlooper.db import create_pool, get_task, insert_task, start_run
 from vlooper.models import State
 
 
@@ -267,6 +267,35 @@ def test_persistent_rate_limit_stops_after_one_retry(
             rows = await pool.fetch("SELECT * FROM runs ORDER BY id")
             assert len(rows) == 2
             assert [row["outcome"] for row in rows] == ["failed", "failed"]
+        finally:
+            await pool.close()
+
+    asyncio.run(scenario())
+
+
+def test_crash_recovery_keeps_tasks_waiting_for_merge(tmp_path: Path, clean_db: str) -> None:
+    settings = _settings(clean_db, tmp_path)
+
+    async def scenario() -> None:
+        pool = await create_pool(clean_db)
+        try:
+            ready = await insert_task(
+                pool, repo=REPO, kind="issue", number=2, state=State.READY, pr_number=8
+            )
+            awaiting = await insert_task(
+                pool,
+                repo=REPO,
+                kind="issue",
+                number=3,
+                state=State.AWAITING_MERGE,
+                pr_number=9,
+            )
+            assert ready is not None and awaiting is not None
+            pipeline = _pipeline(pool, settings, tmp_path, events=[])
+            assert await pipeline.recover() == []
+            for task, state in ((ready, State.READY), (awaiting, State.AWAITING_MERGE)):
+                current = await get_task(pool, task.id)
+                assert current is not None and current.state is state
         finally:
             await pool.close()
 
