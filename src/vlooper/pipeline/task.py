@@ -21,6 +21,7 @@ from vlooper.pipeline.delivery import (
     Prepared,
 )
 from vlooper.pipeline.execute import AgentRunError, Executor
+from vlooper.pipeline.reviewer import Reviewer
 from vlooper.pipeline.workspace import prune_workspaces, workspace_path
 from vlooper.state import (
     ACTIVE_STATES,
@@ -58,6 +59,7 @@ class TaskPipeline:
         self._callback = notify
         self._delivery = Delivery(pool=pool, settings=settings, repos=repos, gh=gh)
         self._executor = Executor(pool=pool, settings=settings, runner=runner)
+        self._reviewer = Reviewer(settings=settings, gh=gh, executor=self._executor)
 
     async def run(self, task_id: int, *, cancel: asyncio.Event | None = None) -> Task:
         task = await get_task(self._pool, task_id)
@@ -95,7 +97,10 @@ class TaskPipeline:
             task = await self._delivery.push_and_open(task, prepared, summary, check)
             if task.pr_number is None:
                 raise GhError("draft PR was not recorded")
-            return await self._transition(task, State.PR_OPEN, pr_number=task.pr_number)
+            task = await self._transition(task, State.PR_OPEN, pr_number=task.pr_number)
+            return await self._reviewer.review_loop(
+                self, task, prepared, guard, cancel, summary, check
+            )
         except _PipelineStopped:
             raise
         except RebaseConflictError as exc:
@@ -196,6 +201,7 @@ class TaskPipeline:
         reason: str | None = None,
         pr_number: int | None = None,
         increment_fix_rounds: bool = False,
+        increment_review_rounds: bool = False,
     ) -> Task:
         updated = await transition(
             self._pool,
@@ -204,6 +210,7 @@ class TaskPipeline:
             reason=reason,
             pr_number=pr_number,
             increment_fix_rounds=increment_fix_rounds,
+            increment_review_rounds=increment_review_rounds,
         )
         await self._notify(updated, reason)
         return updated

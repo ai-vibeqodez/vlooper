@@ -60,6 +60,15 @@ async def has_changes(workspace: Path) -> bool:
     return bool((await _checked_git(["status", "--porcelain"], workspace)).strip())
 
 
+async def discard_changes(workspace: Path) -> bool:
+    """Drop uncommitted and untracked files; return whether anything was discarded."""
+    if not await has_changes(workspace):
+        return False
+    await _checked_git(["reset", "--hard", "HEAD"], workspace)
+    await _checked_git(["clean", "-fd"], workspace)
+    return True
+
+
 async def progress_state(workspace: Path) -> str:
     status = await _checked_git(["status", "--porcelain"], workspace)
     head = await _checked_git(["rev-parse", "HEAD"], workspace)

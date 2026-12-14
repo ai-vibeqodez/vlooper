@@ -22,7 +22,7 @@ from vlooper.db import (
 from vlooper.models import RunResult, RunUsage, State, Task
 from vlooper.pipeline.checks import CheckResult, run_check
 from vlooper.pipeline.delivery import Prepared
-from vlooper.pipeline.workspace import progress_state
+from vlooper.pipeline.workspace import discard_changes, progress_state
 from vlooper.state import StopReason
 
 if TYPE_CHECKING:
@@ -165,6 +165,56 @@ class Executor:
         attempt = task.attempts + 1
         model = self._settings.model_default if attempt <= 2 else self._settings.model_escalated
         task = await record_attempt(self._pool, task.id, session)
+        result, run_id = await self._recorded_run(
+            task,
+            prepared,
+            role=role,
+            agent="vlooper",
+            model=model,
+            session=session,
+            prompt=prompt,
+            guard=guard,
+            cancel=cancel,
+        )
+        return task, result, run_id
+
+    async def review_run(
+        self,
+        task: Task,
+        prepared: Prepared,
+        *,
+        prompt: str,
+        session: str,
+        guard: LoopGuard,
+        cancel: asyncio.Event | None,
+    ) -> tuple[RunResult, int]:
+        return await self._recorded_run(
+            task,
+            prepared,
+            role="review",
+            agent="plan",
+            model=self._settings.model_escalated,
+            session=session,
+            prompt=prompt,
+            guard=guard,
+            cancel=cancel,
+            discard_dirty=True,
+        )
+
+    async def _recorded_run(
+        self,
+        task: Task,
+        prepared: Prepared,
+        *,
+        role: str,
+        agent: str,
+        model: str,
+        session: str,
+        prompt: str,
+        guard: LoopGuard,
+        cancel: asyncio.Event | None,
+        discard_dirty: bool = False,
+    ) -> tuple[RunResult, int]:
         run_id = await start_run(
             self._pool,
             task.id,
@@ -186,6 +236,7 @@ class Executor:
                 model=model,
                 cwd=prepared.workspace,
                 session_id=session,
+                agent=agent,
                 guard=guard,
                 cancel=cancel,
                 progress=progress,
@@ -202,11 +253,16 @@ class Executor:
                 log_path="",
             )
             raise AgentRunError(str(exc)) from exc
+        reason = result.reason
+        if discard_dirty and await discard_changes(prepared.workspace):
+            log.warning("reviewer modified the workspace", extra={"task_id": task.id})
+            if reason is None:
+                reason = "reviewer_violation"
         await finish_run(
             self._pool,
             run_id,
             outcome=result.outcome,
-            reason=result.reason,
+            reason=reason,
             model=model,
             session_id=session,
             usage=result.usage,
@@ -218,12 +274,13 @@ class Executor:
                 "task_id": task.id,
                 "run_id": run_id,
                 "state": task.state.value,
+                "role": role,
                 "model": model,
                 "outcome": result.outcome,
                 "cost": result.usage.cost_usd,
             },
         )
-        return task, result, run_id
+        return result, run_id
 
     @staticmethod
     def run_stop_reason(result: RunResult, guard: LoopGuard) -> str:

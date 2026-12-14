@@ -33,8 +33,15 @@ Phase 4 adds the task pipeline and the worker loop: issue or PR task → workspa
 OpenCode implementation → detected local checks → bounded fix rounds → commit, rebase and
 force-push to the fork → draft PR. It persists transitions, agent runs, check output tails
 and the OpenCode session; a single advisory-lock lease serialises work; a crash recovery
-pass stops interrupted tasks and pushes their WIP branch and draft PR. The review loop and
-Telegram interface are later phases.
+pass stops interrupted tasks and pushes their WIP branch and draft PR.
+
+Phase 5 adds the automated review loop: the built-in `plan` agent reviews the full diff on
+the escalated model, one malformed JSON answer is re-asked, and the verdict is posted as a
+real GitHub review with the reviewer token. Requested changes go back through the
+implementer session, local checks, a new push and a fresh review; the PR becomes ready only
+on approval, bounded by `MAX_REVIEW_ROUNDS`, and a reviewer that edits the workspace has its
+changes discarded and recorded. Owner review feedback (T2), merge polling and Telegram
+remain later phases.
 
 ## Development
 
@@ -57,7 +64,8 @@ Configuration comes from the environment; missing required values fail at startu
 current code consumes `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER` and
 `DEEPSEEK_API_KEY` (all required), plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login
 names, `REPOS_PATH`, `DATA_DIR`, `WORKSPACE_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED`,
-`MAX_FIX_ROUNDS`, `CHECK_TIMEOUT`, `POLL_INTERVAL` and the loop limits.
+`MAX_FIX_ROUNDS`, `MAX_REVIEW_ROUNDS`, `CHECK_TIMEOUT`, `POLL_INTERVAL` and the loop
+limits.
 The complete environment of the final release is listed in [.env.example](.env.example);
 each phase adds the fields it needs.
 

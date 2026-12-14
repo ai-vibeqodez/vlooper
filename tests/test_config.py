@@ -28,6 +28,7 @@ _ENV_NAMES = (
     "MAX_SAME_FAILURE",
     "WORKSPACE_DIR",
     "MAX_FIX_ROUNDS",
+    "MAX_REVIEW_ROUNDS",
     "CHECK_TIMEOUT",
     "POLL_INTERVAL",
 )
@@ -91,6 +92,7 @@ def test_defaults_and_whitelist(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.max_tokens == 3_000_000
     assert settings.max_same_failure == 2
     assert settings.max_fix_rounds == 3
+    assert settings.max_review_rounds == 3
     assert settings.check_timeout == 900
     assert settings.poll_interval == 60
     assert settings.workspace_dir == Path("/data/workspaces")
