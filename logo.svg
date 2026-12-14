@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Глубокий фон -->
+    <radialGradient id="bg" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </radialGradient>
+
+    <!-- Неоновый градиент цикла-визора -->
+    <linearGradient id="neonLoop" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+
+    <!-- Градиент корпуса головы -->
+    <linearGradient id="headGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+
+    <!-- Свечение визора -->
+    <filter id="glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Фон -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- Внешние орбиты / круги цикла (в безопасной зоне Telegram) -->
+  <circle cx="256" cy="264" r="206" fill="none" stroke="#1E293B" stroke-width="2.5"/>
+  <!-- Вращающаяся дуга цикла со стрелками -->
+  <path d="M 96 176 A 182 182 0 0 1 416 176" fill="none" stroke="#38BDF8" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 12" opacity="0.75"/>
+  <path d="M 416 352 A 182 182 0 0 1 96 352" fill="none" stroke="#10B981" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 12" opacity="0.75"/>
+  <!-- Стрелки направления цикла на орбите -->
+  <polygon points="424,182 406,178 418,164" fill="#38BDF8"/>
+  <polygon points="88,346 106,350 94,364" fill="#10B981"/>
+
+  <!-- Антенна робота (V-образная, как vLooper) -->
+  <path d="M 224 148 L 200 102 M 288 148 L 312 102" stroke="#64748B" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="200" cy="98" r="9" fill="#38BDF8" filter="url(#glow)"/>
+  <circle cx="312" cy="98" r="9" fill="#10B981" filter="url(#glow)"/>
+
+  <!-- Наушники / боковые роторы (круги) -->
+  <circle cx="132" cy="268" r="28" fill="#1E293B" stroke="#475569" stroke-width="6"/>
+  <circle cx="132" cy="268" r="10" fill="#38BDF8"/>
+  <circle cx="380" cy="268" r="28" fill="#1E293B" stroke="#475569" stroke-width="6"/>
+  <circle cx="380" cy="268" r="10" fill="#10B981"/>
+
+  <!-- Голова робота -->
+  <rect x="148" y="148" width="216" height="224" rx="58" fill="url(#headGrad)" stroke="#475569" stroke-width="6"/>
+
+  <!-- Тёмный экран визора -->
+  <rect x="172" y="196" width="168" height="96" rx="34" fill="#050811" stroke="#1E293B" stroke-width="3"/>
+
+  <!-- Глаза робота в виде бесконечной петли LOOP -->
+  <g filter="url(#glow)">
+    <path d="M 218 220 C 194 220, 194 268, 218 268 C 236 268, 246 244, 256 244 C 266 244, 276 268, 294 268 C 318 268, 318 220, 294 220 C 276 220, 266 244, 256 244 C 246 244, 236 220, 218 220 Z"
+          fill="none" stroke="url(#neonLoop)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Зрачки-точки внутри петель -->
+    <circle cx="217" cy="244" r="6" fill="#E0F2FE"/>
+    <circle cx="295" cy="244" r="6" fill="#D1FAE5"/>
+  </g>
+
+  <!-- Нижняя панель / V-улыбка автономного инженера -->
+  <path d="M 226 322 L 256 342 L 286 322" fill="none" stroke="#10B981" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+</svg>
