@@ -2,12 +2,13 @@
 
 import json
 from collections.abc import Iterable
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
 import asyncpg
 
-from vlooper.models import State, Task, TaskKind
+from vlooper.models import RunOutcome, RunUsage, State, Task, TaskKind
 
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 MIGRATION_LOCK_ID = 0x766C6F6F706572  # "vlooper" as ASCII; serialises startup migrations
@@ -41,7 +42,7 @@ async def migrate(pool: asyncpg.Pool) -> list[str]:
     return applied_now
 
 
-def _row_to_task(row: Any) -> Task:
+def task_from_row(row: Any) -> Task:
     return Task(
         id=row["id"],
         repo=row["repo"],
@@ -83,19 +84,19 @@ async def insert_task(
         branch,
         pr_number,
     )
-    return _row_to_task(row) if row is not None else None
+    return task_from_row(row) if row is not None else None
 
 
 async def tasks_with_pr(pool: asyncpg.Pool) -> list[Task]:
     rows = await pool.fetch("SELECT * FROM tasks WHERE pr_number IS NOT NULL ORDER BY id")
-    return [_row_to_task(row) for row in rows]
+    return [task_from_row(row) for row in rows]
 
 
 async def blocked_issue_tasks(pool: asyncpg.Pool) -> list[Task]:
     rows = await pool.fetch(
         "SELECT * FROM tasks WHERE kind = 'issue' AND state = 'BLOCKED' ORDER BY id"
     )
-    return [_row_to_task(row) for row in rows]
+    return [task_from_row(row) for row in rows]
 
 
 async def seen_comment_ids(pool: asyncpg.Pool, task_id: int) -> set[int]:
@@ -128,4 +129,144 @@ async def kv_set(pool: asyncpg.Pool, key: str, value: Any) -> None:
         """,
         key,
         json.dumps(value),
+    )
+
+
+async def get_task(pool: asyncpg.Pool, task_id: int) -> Task | None:
+    row = await pool.fetchrow("SELECT * FROM tasks WHERE id = $1", task_id)
+    return task_from_row(row) if row is not None else None
+
+
+async def next_new_task(pool: asyncpg.Pool) -> Task | None:
+    row = await pool.fetchrow("SELECT * FROM tasks WHERE state = 'NEW' ORDER BY id LIMIT 1")
+    return task_from_row(row) if row is not None else None
+
+
+async def tasks_in_states(pool: asyncpg.Pool, states: Iterable[State]) -> list[Task]:
+    rows = await pool.fetch(
+        "SELECT * FROM tasks WHERE state = ANY($1::text[]) ORDER BY id",
+        [state.value for state in states],
+    )
+    return [task_from_row(row) for row in rows]
+
+
+async def set_task_branch(pool: asyncpg.Pool, task_id: int, branch: str) -> Task:
+    row = await pool.fetchrow(
+        """
+        UPDATE tasks SET branch = $2, updated_at = now()
+        WHERE id = $1
+        RETURNING *
+        """,
+        task_id,
+        branch,
+    )
+    if row is None:
+        raise LookupError(f"task {task_id} not found")
+    return task_from_row(row)
+
+
+async def set_task_pr(pool: asyncpg.Pool, task_id: int, pr_number: int) -> Task:
+    row = await pool.fetchrow(
+        """
+        UPDATE tasks SET pr_number = $2, updated_at = now()
+        WHERE id = $1
+        RETURNING *
+        """,
+        task_id,
+        pr_number,
+    )
+    if row is None:
+        raise LookupError(f"task {task_id} not found")
+    return task_from_row(row)
+
+
+async def record_attempt(pool: asyncpg.Pool, task_id: int, session_id: str) -> Task:
+    """Persist the session and attempt number before starting the OpenCode process."""
+    row = await pool.fetchrow(
+        """
+        UPDATE tasks
+        SET session_id = $2, attempts = attempts + 1, updated_at = now()
+        WHERE id = $1
+        RETURNING *
+        """,
+        task_id,
+        session_id,
+    )
+    if row is None:
+        raise LookupError(f"task {task_id} not found")
+    return task_from_row(row)
+
+
+async def start_run(
+    pool: asyncpg.Pool,
+    task_id: int,
+    *,
+    role: str,
+    model: str,
+    session_id: str,
+    prompt_hash: str,
+) -> int:
+    run_id = await pool.fetchval(
+        """
+        INSERT INTO runs (task_id, role, model, session_id, prompt_hash)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id
+        """,
+        task_id,
+        role,
+        model,
+        session_id,
+        prompt_hash,
+    )
+    return int(run_id)
+
+
+async def finish_run(
+    pool: asyncpg.Pool,
+    run_id: int,
+    *,
+    outcome: RunOutcome,
+    reason: str | None,
+    model: str,
+    session_id: str,
+    usage: RunUsage,
+    log_path: str,
+) -> None:
+    await pool.execute(
+        """
+        UPDATE runs
+        SET outcome = $2, reason = $3, model = $4, session_id = $5,
+            cost_usd = $6, tokens_input = $7, tokens_output = $8,
+            tokens_reasoning = $9, tokens_cache_read = $10, tokens_cache_write = $11,
+            log_path = $12, finished_at = now()
+        WHERE id = $1
+        """,
+        run_id,
+        outcome,
+        reason,
+        model,
+        session_id,
+        Decimal(str(usage.cost_usd)),
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.reasoning_tokens,
+        usage.cache_read_tokens,
+        usage.cache_write_tokens,
+        log_path,
+    )
+
+
+async def set_run_check_output(pool: asyncpg.Pool, run_id: int, output_tail: str) -> None:
+    await pool.execute("UPDATE runs SET check_output = $2 WHERE id = $1", run_id, output_tail)
+
+
+async def interrupt_open_runs(pool: asyncpg.Pool, task_id: int, *, reason: str) -> None:
+    await pool.execute(
+        """
+        UPDATE runs
+        SET outcome = 'interrupted', reason = $2, finished_at = now()
+        WHERE task_id = $1 AND outcome IS NULL
+        """,
+        task_id,
+        reason,
     )

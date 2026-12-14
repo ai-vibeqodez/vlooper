@@ -35,7 +35,10 @@ src/vlooper/
     prompts.py         # implement / fix / review templates
     guard.py           # loop and progress detectors
   pipeline/
-    task.py            # the per-task orchestrator
+    task.py            # the per-task orchestrator, failure handling, crash recovery
+    execute.py         # agent runs and the check/fix loop
+    delivery.py        # workspace prep, push, draft PR, progress comments
+    report.py          # sanitised PR body and progress text
     workspace.py       # clone, branch, rebase, diff, commit
     checks.py          # check-command detection and execution
     reviewer.py        # reviewer run + verdict validation + review post
@@ -167,6 +170,13 @@ Goal: an issue becomes a draft PR without human steps.
 DoD: on the lab repository, an issue assigned to the bot produces a draft PR with the
 implementer's summary; a failing check triggers exactly one fix round in the test; a
 simulated crash after `IMPLEMENTING` recovers to `STOPPED` with a WIP PR.
+
+Status 2026-12-14: implemented with fake-`gh`/fake-`opencode` tests against real local git
+repositories: issue → draft PR, failing check → one fix round, guard trip → WIP draft PR,
+missing OpenCode → `agent_error`, and crash after `IMPLEMENTING` → `STOPPED` with WIP PR
+and interrupted run rows. The worker now scans, recovers and runs queued tasks under the
+lease; review feedback and Telegram remain later phases. The live lab DoD run is pending
+the owner because the agent has no GitHub tokens.
 
 ## 6. Phase 5 — Review loop
 

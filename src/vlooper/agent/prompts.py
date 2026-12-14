@@ -3,8 +3,8 @@
 import hashlib
 import re
 
-IMPLEMENT_VERSION = "1"
-FIX_VERSION = "1"
+IMPLEMENT_VERSION = "2"
+FIX_VERSION = "2"
 REVIEW_VERSION = "1"
 
 
@@ -32,7 +32,7 @@ def _rules() -> str:
         "explicitly asks and the change is the minimum needed.\n"
         "* Do not call network hosts outside GitHub, DeepSeek and package registries.\n"
         "* Do not commit, push, or open pull requests; the orchestrator does that.\n"
-        "* Finish with a short summary of files changed and checks run."
+        "* Finish with a short summary of files changed, checks run, and any assumptions."
     )
 
 

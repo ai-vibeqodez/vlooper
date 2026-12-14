@@ -26,6 +26,10 @@ _ENV_NAMES = (
     "MAX_REPEATED_TOOL_INPUT",
     "MAX_TOKENS",
     "MAX_SAME_FAILURE",
+    "WORKSPACE_DIR",
+    "MAX_FIX_ROUNDS",
+    "CHECK_TIMEOUT",
+    "POLL_INTERVAL",
 )
 
 
@@ -86,6 +90,10 @@ def test_defaults_and_whitelist(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.max_repeated_tool_input == 3
     assert settings.max_tokens == 3_000_000
     assert settings.max_same_failure == 2
+    assert settings.max_fix_rounds == 3
+    assert settings.check_timeout == 900
+    assert settings.poll_interval == 60
+    assert settings.workspace_dir == Path("/data/workspaces")
     assert GuardLimits.from_settings(settings) == GuardLimits()
     assert settings.author_whitelist == {"loktionov129", "ai-vibeqodez", "senior-architect"}
     assert "engineer-test-token" not in repr(settings)
