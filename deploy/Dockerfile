@@ -28,7 +28,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && uv --version
 
 RUN useradd --uid 10001 --home-dir /data --no-create-home --shell /usr/sbin/nologin vlooper \
- && mkdir -p /app /data /etc/opencode \
+ && mkdir -p /app /data /etc/opencode /etc/vlooper \
  && chown vlooper:vlooper /data
 
 WORKDIR /app

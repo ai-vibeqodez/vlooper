@@ -28,6 +28,9 @@ services:
       GH_TOKEN_ENGINEER: ${GH_TOKEN_ENGINEER:-local-dev-not-a-token}
       GH_TOKEN_REVIEWER: ${GH_TOKEN_REVIEWER:-local-dev-not-a-token}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-local-dev-not-a-key}
+      TOKENPLAN_API_KEY: ${TOKENPLAN_API_KEY:-local-dev-not-a-key}
+      ZAI_API_KEY: ${ZAI_API_KEY:-local-dev-not-a-key}
+      MODEL_PROVIDERS_PATH: ${MODEL_PROVIDERS_PATH:-/etc/vlooper/providers.yaml}
       TG_BOT_TOKEN: ${TG_BOT_TOKEN:-123456789:local-dev-not-a-token}
       TG_ALLOWED_USER_IDS: ${TG_ALLOWED_USER_IDS:-1}
       TG_CHAT_ID: ${TG_CHAT_ID:-1}
@@ -47,6 +50,7 @@ services:
       - /tmp
     volumes:
       - vlooper-data:/data
+      - ./providers.example.yaml:/etc/vlooper/providers.yaml:ro
     cap_drop:
       - ALL
     security_opt:

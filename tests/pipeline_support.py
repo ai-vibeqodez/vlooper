@@ -178,7 +178,6 @@ def _settings(
         db_dsn=dsn,
         gh_token_engineer=SecretStr("engineer-test-token"),
         gh_token_reviewer=SecretStr("reviewer-test-token"),
-        deepseek_api_key=SecretStr("deepseek-test-key"),
         tg_bot_token=SecretStr("telegram-test-token"),
         tg_allowed_user_ids="123",
         tg_chat_id=123,
@@ -258,7 +257,7 @@ def _pipeline(
         )
     runner = OpenCodeRunner(
         data_dir=settings.data_dir,
-        provider_env=settings.provider_env(),
+        provider_env={"DEEPSEEK_API_KEY": "pipeline-test-key"},
         binary=str(binary),
         abort_grace_seconds=0.2,
         watch_interval=0.02,
@@ -269,6 +268,8 @@ def _pipeline(
         repos=ReposConfig(org=ORG, exclude=["vpsqa"]),
         gh=Gh("engineer-test-token", "reviewer-test-token"),
         runner=runner,
+        model_default="deepseek/deepseek-flash#high",
+        model_escalated="deepseek/deepseek-v4-pro#high",
         notify=notify,
         alert=alert,
         block=block,

@@ -1,0 +1,33 @@
+# Model provider registry. Secrets are never stored here: api_key_env names the
+# container environment variable that holds each provider's key.
+#
+# Provider without api/package: OpenCode's built-in provider of the same id.
+# Provider with api: openai-completions or anthropic-messages.
+# package/canonical are optional OpenCode runtime overrides.
+default_model: tokenplan/deepseek-v4-pro
+escalated_model: tokenplan/deepseek-v4-pro
+
+providers:
+  deepseek:
+    display_name: DeepSeek
+    api_key_env: DEEPSEEK_API_KEY
+
+  tokenplan:
+    display_name: TokenPlan
+    api: openai-completions
+    base_url: https://tokenplan.su/v1
+    api_key_env: TOKENPLAN_API_KEY
+    models:
+      deepseek-v4-pro:
+        name: DeepSeek V4 Pro
+
+  zai:
+    display_name: Z.AI
+    api: anthropic-messages
+    base_url: https://api.z.ai/api/anthropic/v1
+    api_key_env: ZAI_API_KEY
+    canonical: zai-coding-plan
+    package: "@opencode/ai/providers/zai-coding-plan/messages"
+    models:
+      glm-5.4:
+        name: GLM-5.4

@@ -2,26 +2,6 @@
   "permissions": [
     { "action": "external_directory", "resource": "*", "effect": "deny" }
   ],
-  "providers": {
-    "gateway": {
-      "name": "Gateway",
-      "env": ["MODEL_API_KEY"],
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "{env:MODEL_BASE_URL}" },
-      "models": {
-        "{env:MODEL_DEFAULT_ID}": {},
-        "{env:MODEL_ESCALATED_ID}": {}
-      }
-    },
-    "zai-coding-plan": {
-      "settings": { "baseURL": "https://api.z.ai/api/anthropic/v1" },
-      "models": {
-        "glm-5.4": {
-          "package": "@opencode/ai/providers/zai-coding-plan/messages"
-        }
-      }
-    }
-  },
   "agent": {
     "vlooper": {
       "model": "{env:MODEL_DEFAULT}",

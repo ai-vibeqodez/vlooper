@@ -243,17 +243,21 @@ The image ships `/etc/opencode/opencode.json` (system config; project-level
 `opencode.json` was not picked up in the root container used in Phase 0) with:
 
 * an `agent.vlooper` definition: `model` (supports `provider/model#variant`),
-  `steps: 60`, and `prompt` (the agent's system prompt), used for implementation rounds;
-* a `providers.gateway` definition for an OpenAI-compatible endpoint: package
-  `@opencode/ai/providers/openai-compatible`, credential env `MODEL_API_KEY`, `baseURL`
-  from `MODEL_BASE_URL`, and models derived from `MODEL_DEFAULT_ID`/`MODEL_ESCALATED_ID`
-  through OpenCode env substitution. `MODEL_DEFAULT`/`MODEL_ESCALATED` select the
-  provider; `deepseek/*` uses the built-in provider and `DEEPSEEK_API_KEY`, while
-  `gateway/*` uses the gateway and `MODEL_API_KEY`;
-* the built-in `zai-coding-plan` provider (Z.AI GLM Coding Plan): `ZHIPU_API_KEY`
-  activates it, and the `glm-5.4` model is pinned to OpenCode's Anthropic Messages route
-  (`@opencode/ai/providers/zai-coding-plan/messages`) with
-  `baseURL: https://api.z.ai/api/anthropic/v1` in `opencode.json`;
+  `steps: 60`, and `prompt` (the agent's system prompt), used for implementation rounds.
+  The model is substituted from `MODEL_DEFAULT`, which vLooper derives from `providers.yaml`;
+* model providers are not listed statically in this file. At startup vLooper reads the
+  mounted `providers.yaml` (path from `MODEL_PROVIDERS_PATH`, default
+  `/etc/vlooper/providers.yaml`) and passes the derived provider definitions to OpenCode
+  through `OPENCODE_CONFIG_CONTENT` (JSON, no secrets). The file defines
+  `default_model`/`escalated_model` and a `providers` map; each provider has
+  `api_key_env`, optional `display_name`, `api` (`openai-completions` or
+  `anthropic-messages`), `base_url`, `models`, and optional `package`/`canonical`.
+  Providers without `api`/`package` use OpenCode's built-in provider of the same id
+  (DeepSeek). The Z.AI provider `zai` uses the native
+  `@opencode/ai/providers/zai-coding-plan/messages` package with
+  `canonical: zai-coding-plan` and `base_url: https://api.z.ai/api/anthropic/v1`.
+  Active providers are selected by model references such as `tokenplan/deepseek-v4-pro`
+  and `zai/glm-5.4`;
 * `permissions`: an ordered list of `{action, resource, effect: allow|ask|deny}` where
   the last matching entry wins. The built-in default agent starts with an allow-all
   entry, so the config appends an explicit
@@ -439,20 +443,19 @@ either, and a bot holding GitHub credentials.
 
 * **Container boundary**: non-root uid 10001, read-only root with `/data` volume,
   `cap_drop: ALL`, `no-new-privileges`, memory and pid limits, no Docker socket.
-* **Credential separation**: OpenCode receives only the active model-provider
-  credentials (`DEEPSEEK_API_KEY` for `deepseek/*`, `MODEL_API_KEY` for `gateway/*`, or
-  `ZHIPU_API_KEY` for `zai-coding-plan/*`),
-  the model-selection variables (`MODEL_DEFAULT`, `MODEL_ESCALATED`, `MODEL_DEFAULT_ID`,
-  `MODEL_ESCALATED_ID`, `MODEL_BASE_URL`), `PATH`, `HOME`, `LANG`, OpenCode variables, and
-  proxy/TLS transport variables (`HTTP(S)_PROXY`, `NO_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE`,
-  `SSL_CERT_DIR`). GitHub, Telegram and PostgreSQL (`DB_DSN`) credentials are never in its
-  environment.
+* **Credential separation**: OpenCode receives only the API keys of model providers that
+  are active in `providers.yaml` (the environment variable names there must match
+  `*_API_KEY`), the derived `MODEL_DEFAULT` model reference, the generated
+  `OPENCODE_CONFIG_CONTENT` (provider definitions and env-var names, never secret values),
+  `PATH`, `HOME`, `LANG`, OpenCode variables, and proxy/TLS transport variables
+  (`HTTP(S)_PROXY`, `NO_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`). GitHub,
+  Telegram and PostgreSQL (`DB_DSN`) credentials are never in its environment.
 * **Write isolation**: the upstream token cannot write contents, so the agent cannot push
   to `ai-warevo` even if it steals the environment of the orchestrator's API calls.
 * **Egress allowlist**: before the month-long run, the worker may reach only
   `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com`,
-  `api.deepseek.com`, the configured gateway host (currently `tokenplan.su`), `api.z.ai`,
-  `api.telegram.org`, and the package registries (`pypi.org`,
+  `api.deepseek.com`, `tokenplan.su`, `api.z.ai`, `api.telegram.org`, and the package
+  registries (`pypi.org`,
   `files.pythonhosted.org`, `registry.npmjs.org`). The deployment stack provides the
   proxy (`vlooper-egress`) and blocks direct egress; the worker only sets
   `HTTP(S)_PROXY`. The Telegram client must use the proxy explicitly (aiogram
@@ -499,14 +502,12 @@ Environment (fail-fast on missing required values):
 ```
 TG_BOT_TOKEN, TG_ALLOWED_USER_IDS, TG_CHAT_ID
 GH_TOKEN_ENGINEER, GH_TOKEN_REVIEWER
-DEEPSEEK_API_KEY for deepseek/*, MODEL_API_KEY + MODEL_BASE_URL for gateway/*, ZHIPU_API_KEY for zai-coding-plan/*
+DEEPSEEK_API_KEY, TOKENPLAN_API_KEY, ZAI_API_KEY (the env named by api_key_env of each active provider)
+MODEL_PROVIDERS_PATH=/etc/vlooper/providers.yaml
 DB_DSN=postgresql://vlooper_user:<password>@postgres:5432/vlooper_db
 ORG=ai-warevo, BOT_LOGIN=ai-vibeqodez, REVIEWER_LOGIN=senior-architect
 DATA_DIR=/data, WORKSPACE_DIR=/data/workspaces
 TZ=Asia/Krasnoyarsk, HTTP_PORT=8090, LOG_LEVEL=INFO
-MODEL_DEFAULT=deepseek/deepseek-flash#high, gateway/<model-id> or zai-coding-plan/glm-5.4,
-MODEL_ESCALATED=deepseek/deepseek-v4-pro#high, gateway/<model-id> or zai-coding-plan/glm-5.4,
-MODEL_BASE_URL=<gateway URL>
 MAX_MINUTES=90, MAX_STEPS=60, MAX_MINUTES_WITHOUT_PROGRESS=20, MAX_STEPS_WITHOUT_PROGRESS=25,
 MAX_REPEATED_TOOL_INPUT=3, MAX_SAME_FAILURE=2,
 MAX_FIX_ROUNDS=3, MAX_REVIEW_ROUNDS=3, MAX_TOKENS=3000000

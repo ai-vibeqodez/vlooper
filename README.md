@@ -83,18 +83,18 @@ Configuration comes from the environment; missing required values fail at startu
 `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER`, `TG_BOT_TOKEN`,
 `TG_ALLOWED_USER_IDS` and `TG_CHAT_ID` are required. Other fields include
 `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login names, `REPOS_PATH`, `DATA_DIR`,
-`WORKSPACE_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED`, `MAX_FIX_ROUNDS`,
+`WORKSPACE_DIR`, `MODEL_PROVIDERS_PATH`, `MAX_FIX_ROUNDS`,
 `MAX_REVIEW_ROUNDS`, `CHECK_TIMEOUT`, `POLL_INTERVAL`, `TZ`, `DIGEST_TIMES` and the loop
 limits.
 
-The active model provider is selected by `MODEL_DEFAULT` and `MODEL_ESCALATED`:
-`deepseek/*` models require `DEEPSEEK_API_KEY`; OpenAI-compatible providers use the
-`gateway` provider id with `MODEL_BASE_URL`, `MODEL_API_KEY` and model references such as
-`gateway/<model-id>`; Z.AI's built-in `zai-coding-plan` provider uses `ZHIPU_API_KEY` and
-models such as `zai-coding-plan/glm-5.4` (pinned to the Anthropic Messages endpoint at
-`https://api.z.ai/api/anthropic/v1`). The keys may be configured at once. A new
-provider host must also be added to the egress allowlist in `vpsqa`. See
-[.env.example](.env.example) for examples.
+Model providers and the active `default_model`/`escalated_model` are defined in one
+`providers.yaml` file (mounted at `/etc/vlooper/providers.yaml` in production). Each
+provider names the environment variable holding its key in `api_key_env`; secrets stay in
+env/vault. Normal provider ids are `deepseek`, `tokenplan` and `zai`, with model references
+such as `deepseek/deepseek-flash#high`, `tokenplan/deepseek-v4-pro` and `zai/glm-5.4`.
+Only keys of active providers reach OpenCode. A new provider host must also be added to
+the egress allowlist in `vpsqa`. See [.env.example](.env.example) and
+`deploy/providers.example.yaml`.
 
 `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are passed explicitly to `gh`/`git`, OpenCode
 and the Telegram client; the production stack supplies them and blocks direct egress.

@@ -12,9 +12,8 @@ _ENV_NAMES = (
     "GH_TOKEN_ENGINEER",
     "GH_TOKEN_REVIEWER",
     "DEEPSEEK_API_KEY",
-    "MODEL_API_KEY",
-    "MODEL_BASE_URL",
-    "ZHIPU_API_KEY",
+    "TOKENPLAN_API_KEY",
+    "ZAI_API_KEY",
     "TG_BOT_TOKEN",
     "TG_ALLOWED_USER_IDS",
     "TG_CHAT_ID",
@@ -26,8 +25,7 @@ _ENV_NAMES = (
     "REVIEWER_LOGIN",
     "REPOS_PATH",
     "DATA_DIR",
-    "MODEL_DEFAULT",
-    "MODEL_ESCALATED",
+    "MODEL_PROVIDERS_PATH",
     "MAX_MINUTES",
     "MAX_STEPS",
     "MAX_MINUTES_WITHOUT_PROGRESS",
@@ -80,87 +78,6 @@ def test_missing_github_token_fails(monkeypatch: pytest.MonkeyPatch) -> None:
         load_settings()
 
 
-def test_missing_deepseek_key_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_required(monkeypatch)
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
-    with pytest.raises(ValidationError):
-        load_settings()
-
-
-def test_gateway_models_use_their_own_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_required(monkeypatch)
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
-    monkeypatch.setenv("MODEL_DEFAULT", "gateway/deepseek-v4-pro")
-    monkeypatch.setenv("MODEL_ESCALATED", "gateway/deepseek-v4-pro#high")
-    monkeypatch.setenv("MODEL_API_KEY", "gateway-test-key")
-    monkeypatch.setenv("MODEL_BASE_URL", "https://tokenplan.su/v1")
-    settings = load_settings()
-    assert settings.model_providers == {"gateway"}
-    assert settings.model_default_id == "deepseek-v4-pro"
-    assert settings.model_escalated_id == "deepseek-v4-pro"
-    assert settings.provider_env() == {
-        "MODEL_DEFAULT": "gateway/deepseek-v4-pro",
-        "MODEL_ESCALATED": "gateway/deepseek-v4-pro#high",
-        "MODEL_DEFAULT_ID": "deepseek-v4-pro",
-        "MODEL_ESCALATED_ID": "deepseek-v4-pro",
-        "MODEL_API_KEY": "gateway-test-key",
-        "MODEL_BASE_URL": "https://tokenplan.su/v1",
-    }
-    assert "gateway-test-key" not in repr(settings)
-
-
-def test_provider_env_exposes_only_the_active_provider_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _set_required(monkeypatch)
-    monkeypatch.setenv("MODEL_API_KEY", "gateway-test-key")
-    monkeypatch.setenv("MODEL_BASE_URL", "https://tokenplan.su/v1")
-    monkeypatch.setenv("MODEL_DEFAULT", "gateway/deepseek-v4-pro")
-    monkeypatch.setenv("MODEL_ESCALATED", "gateway/deepseek-v4-pro")
-    gateway_env = load_settings().provider_env()
-    assert "DEEPSEEK_API_KEY" not in gateway_env
-    assert gateway_env["MODEL_API_KEY"] == "gateway-test-key"
-
-    monkeypatch.setenv("MODEL_DEFAULT", "deepseek/deepseek-flash#high")
-    monkeypatch.setenv("MODEL_ESCALATED", "deepseek/deepseek-v4-pro#high")
-    deepseek_env = load_settings().provider_env()
-    assert "MODEL_API_KEY" not in deepseek_env
-    assert deepseek_env["DEEPSEEK_API_KEY"] == "deepseek-test-key"
-
-    monkeypatch.setenv("ZHIPU_API_KEY", "zai-test-key")
-    monkeypatch.setenv("MODEL_DEFAULT", "zai-coding-plan/glm-5.4")
-    monkeypatch.setenv("MODEL_ESCALATED", "zai-coding-plan/glm-5.4")
-    zai_env = load_settings().provider_env()
-    assert "DEEPSEEK_API_KEY" not in zai_env
-    assert "MODEL_API_KEY" not in zai_env
-    assert zai_env["ZHIPU_API_KEY"] == "zai-test-key"
-
-
-def test_gateway_models_require_key_and_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_required(monkeypatch)
-    monkeypatch.setenv("MODEL_DEFAULT", "gateway/deepseek-v4-pro")
-    with pytest.raises(ValidationError, match="MODEL_API_KEY"):
-        load_settings()
-    monkeypatch.setenv("MODEL_API_KEY", "gateway-test-key")
-    with pytest.raises(ValidationError, match="MODEL_BASE_URL"):
-        load_settings()
-
-
-def test_zai_models_require_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_required(monkeypatch)
-    monkeypatch.setenv("MODEL_DEFAULT", "zai-coding-plan/glm-5.4")
-    monkeypatch.setenv("MODEL_ESCALATED", "zai-coding-plan/glm-5.4")
-    with pytest.raises(ValidationError, match="ZHIPU_API_KEY"):
-        load_settings()
-
-
-def test_unknown_model_provider_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_required(monkeypatch)
-    monkeypatch.setenv("MODEL_DEFAULT", "other/model")
-    with pytest.raises(ValidationError, match="Unsupported model provider"):
-        load_settings()
-
-
 def test_defaults_and_whitelist(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_required(monkeypatch)
     settings = load_settings()
@@ -168,8 +85,7 @@ def test_defaults_and_whitelist(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.log_level == "INFO"
     assert settings.org == "ai-warevo"
     assert settings.data_dir == Path("/data")
-    assert settings.model_default == "deepseek/deepseek-flash#high"
-    assert settings.model_escalated == "deepseek/deepseek-v4-pro#high"
+    assert settings.model_providers_path == Path("/etc/vlooper/providers.yaml")
     assert settings.max_minutes == 90
     assert settings.max_steps == 60
     assert settings.max_minutes_without_progress == 20
@@ -192,23 +108,16 @@ def test_defaults_and_whitelist(monkeypatch: pytest.MonkeyPatch) -> None:
     assert GuardLimits.from_settings(settings) == GuardLimits()
     assert settings.author_whitelist == {"loktionov129", "ai-vibeqodez", "senior-architect"}
     assert "engineer-test-token" not in repr(settings)
-    assert "deepseek-test-key" not in repr(settings)
 
 
-def test_opencode_config_selects_provider_by_env() -> None:
+def test_static_opencode_config_keeps_permissions_and_agent_model() -> None:
     path = Path(__file__).resolve().parents[1] / "deploy" / "opencode.json"
     config = json.loads(path.read_text(encoding="utf-8"))
-    gateway = config["providers"]["gateway"]
-    assert gateway["env"] == ["MODEL_API_KEY"]
-    assert gateway["settings"]["baseURL"] == "{env:MODEL_BASE_URL}"
-    assert set(gateway["models"]) == {
-        "{env:MODEL_DEFAULT_ID}",
-        "{env:MODEL_ESCALATED_ID}",
-    }
+    assert "providers" not in config
+    assert config["permissions"] == [
+        {"action": "external_directory", "resource": "*", "effect": "deny"}
+    ]
     assert config["agent"]["vlooper"]["model"] == "{env:MODEL_DEFAULT}"
-    zai = config["providers"]["zai-coding-plan"]
-    assert zai["settings"]["baseURL"] == "https://api.z.ai/api/anthropic/v1"
-    assert zai["models"]["glm-5.4"]["package"] == "@opencode/ai/providers/zai-coding-plan/messages"
 
 
 def test_repos_config_loaded(tmp_path: Path) -> None:

@@ -54,6 +54,8 @@ class TaskPipeline:
         repos: ReposConfig,
         gh: Gh,
         runner: OpenCodeRunner,
+        model_default: str,
+        model_escalated: str,
         notify: StatusCallback | None = None,
         alert: AlertCallback | None = None,
         block: BlockCallback | None = None,
@@ -64,7 +66,13 @@ class TaskPipeline:
         self._alert = alert
         self._block = block
         self._delivery = Delivery(pool=pool, settings=settings, repos=repos, gh=gh)
-        self._executor = Executor(pool=pool, settings=settings, runner=runner)
+        self._executor = Executor(
+            pool=pool,
+            settings=settings,
+            runner=runner,
+            model_default=model_default,
+            model_escalated=model_escalated,
+        )
         self._reviewer = Reviewer(settings=settings, gh=gh, executor=self._executor)
 
     async def run(self, task_id: int, *, cancel: asyncio.Event | None = None) -> Task:

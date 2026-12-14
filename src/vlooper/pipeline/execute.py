@@ -38,10 +38,14 @@ class Executor:
         pool: asyncpg.Pool,
         settings: Settings,
         runner: OpenCodeRunner,
+        model_default: str,
+        model_escalated: str,
     ) -> None:
         self._pool = pool
         self._settings = settings
         self._runner = runner
+        self._model_default = model_default
+        self._model_escalated = model_escalated
 
     async def implement(
         self,
@@ -167,7 +171,7 @@ class Executor:
     ) -> tuple[Task, RunResult, int]:
         session = task.session_id or f"ses_{secrets.token_hex(12)}"
         attempt = task.attempts + 1
-        model = self._settings.model_default if attempt <= 2 else self._settings.model_escalated
+        model = self._model_default if attempt <= 2 else self._model_escalated
         task = await record_attempt(self._pool, task.id, session)
         result, run_id = await self._recorded_run(
             task,
@@ -197,7 +201,7 @@ class Executor:
             prepared,
             role="review",
             agent="plan",
-            model=self._settings.model_escalated,
+            model=self._model_escalated,
             session=session,
             prompt=prompt,
             guard=guard,

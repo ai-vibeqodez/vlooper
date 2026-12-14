@@ -16,6 +16,7 @@ from vlooper.agent.process import ProcessGroup
 from vlooper.agent.provider import opencode_env
 from vlooper.agent.transcript import Transcript
 from vlooper.logging import redact
+from vlooper.model_providers import is_api_key_env
 from vlooper.models import RunOutcome, RunResult, RunUsage
 
 log = logging.getLogger(__name__)
@@ -86,10 +87,7 @@ class OpenCodeRunner:
         abort_grace_seconds: float = 10.0,
         watch_interval: float = 0.5,
     ) -> None:
-        if not any(
-            provider_env.get(name, "").strip()
-            for name in ("DEEPSEEK_API_KEY", "MODEL_API_KEY", "ZHIPU_API_KEY")
-        ):
+        if not any(is_api_key_env(name) and value.strip() for name, value in provider_env.items()):
             raise ValueError("OpenCode requires a model provider API key")
         if abort_grace_seconds <= 0:
             raise ValueError("abort_grace_seconds must be positive")

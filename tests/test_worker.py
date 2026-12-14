@@ -70,6 +70,9 @@ def test_worker_auth_failure_alerts_and_blocks_intake(tmp_path: Path, clean_db: 
                 notify,
                 alert,
                 stop,
+                provider_env={"DEEPSEEK_API_KEY": "worker-test-key"},
+                model_default="deepseek/deepseek-flash#high",
+                model_escalated="deepseek/deepseek-v4-pro#high",
             )
             assert scanner.calls == 1
             assert control.blocked_reason == "github_auth"
@@ -107,6 +110,9 @@ def test_worker_backs_off_until_rate_limit_reset(tmp_path: Path, clean_db: str) 
                 notify,
                 alert,
                 stop,
+                provider_env={"DEEPSEEK_API_KEY": "worker-test-key"},
+                model_default="deepseek/deepseek-flash#high",
+                model_escalated="deepseek/deepseek-v4-pro#high",
             )
             assert scanner.calls == 2
             assert scanner.called_at[1] - scanner.called_at[0] >= 0.9

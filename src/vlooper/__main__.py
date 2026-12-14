@@ -3,8 +3,9 @@
 import asyncio
 import contextlib
 import logging
+import os
 import signal
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 import asyncpg
 from aiohttp import web
@@ -17,6 +18,7 @@ from vlooper.github.scanner import Scanner
 from vlooper.http import create_app
 from vlooper.logging import configure_logging, redact
 from vlooper.maintenance import Maintenance
+from vlooper.model_providers import load_model_providers
 from vlooper.pipeline.task import StatusCallback, TaskPipeline
 from vlooper.state import task_lease
 from vlooper.telegram.bot import TelegramApp
@@ -40,13 +42,19 @@ async def _worker_loop(
     notify: StatusCallback,
     alert: Callable[[str, str], Awaitable[None]],
     stop: asyncio.Event,
+    *,
+    provider_env: Mapping[str, str],
+    model_default: str,
+    model_escalated: str,
 ) -> None:
     workflow = TaskPipeline(
         pool=pool,
         settings=settings,
         repos=repos,
         gh=gh,
-        runner=OpenCodeRunner(data_dir=settings.data_dir, provider_env=settings.provider_env()),
+        runner=OpenCodeRunner(data_dir=settings.data_dir, provider_env=provider_env),
+        model_default=model_default,
+        model_escalated=model_escalated,
         notify=notify,
         alert=alert,
         block=control.block,
@@ -104,6 +112,17 @@ async def _worker_loop(
 
 
 async def _serve(settings: Settings, repos: ReposConfig) -> None:
+    providers = load_model_providers(settings.model_providers_path)
+    provider_env = providers.active_env(os.environ)
+    log.info(
+        "model providers loaded",
+        extra={
+            "default_model": providers.default_model,
+            "escalated_model": providers.escalated_model,
+            "providers": sorted(providers.providers),
+        },
+    )
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
@@ -155,6 +174,9 @@ async def _serve(settings: Settings, repos: ReposConfig) -> None:
                 telegram.notifier.notify_task,
                 telegram.notifier.alert,
                 stop,
+                provider_env=provider_env,
+                model_default=providers.default_model,
+                model_escalated=providers.escalated_model,
             ),
             name="worker",
         )
