@@ -34,6 +34,9 @@ services:
       TZ: ${TZ:-Asia/Krasnoyarsk}
       HTTP_PORT: "8090"
       LOG_LEVEL: INFO
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
     ports:
       - "127.0.0.1:8090:8090"
     depends_on:
@@ -48,6 +51,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 4g
+    pids_limit: 512
     restart: unless-stopped
 
 volumes:

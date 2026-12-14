@@ -72,6 +72,16 @@ def base_env() -> dict[str, str]:
     return env
 
 
+def rate_limit_delay(
+    reset_at: datetime | None, *, fallback: float, now: datetime | None = None
+) -> float:
+    """Seconds to wait for GitHub's rate-limit reset, never less than one second."""
+    if reset_at is None:
+        return fallback
+    current = datetime.now(UTC) if now is None else now
+    return max((reset_at - current).total_seconds(), 1.0)
+
+
 class Gh:
     def __init__(
         self,

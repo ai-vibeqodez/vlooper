@@ -23,6 +23,8 @@ src/vlooper/
   models.py            # Task, Run, State, Trigger
   migrations/          # plain SQL, applied at startup
   state.py             # state machine transitions + guards
+  failures.py          # provider failure classification and stop reasons
+  maintenance.py       # workspace/log retention and disk guard
   github/
     client.py          # thin `gh` wrapper (subprocess, JSON out)
     scanner.py         # T1..T4, watermarks, dedup
@@ -241,6 +243,19 @@ Goal: safe enough to leave unattended for a month.
 DoD: an attempted request to a non-allowlisted host fails; `env` in an agent run contains
 no GitHub/TG token; a full week of logs fits the volume budget; backup and restore are
 demonstrated.
+
+Status 2026-12-14: implemented in code except the infrastructure checks. Added: disk guard
+(5 GiB threshold) that blocks intake and alerts; periodic 7-day/10-workspace and 7-day log
+retention; one orchestrator-level retry for 429/transport failures; `billing` and
+`rate_limit` stop reasons with a billing alert and intake block; GitHub 401/403 intake
+block plus alert and rate-limit backoff until reset; local compose memory/pid limits and
+explicit proxy variables. The daily DB backup and restore remain owned by `vpsqa` per SPEC
+§12, not vlooper. Existing tests already cover env token filtering, transcript/log
+redaction and reviewer dirty-workspace discard. `repos.yaml` already matches SPEC §17.
+Verified locally: `make ci` — 116 passed, 2 skipped. Still pending: live egress allowlist,
+`env` in a real agent run, a week of logs/disk measurements, and backup/restore on the VPS.
+The 402/429/transport classification is text-based; the exact DeepSeek error strings were
+not observed in the Phase 0 spike and need confirmation on the first live run.
 
 ## 9. Phase 8 — Acceptance
 

@@ -8,12 +8,21 @@ class Control:
 
     def __init__(self) -> None:
         self._paused = False
+        self._blocks: set[str] = set()
         self._current_task_id: int | None = None
         self._cancel: asyncio.Event | None = None
 
     @property
     def paused(self) -> bool:
         return self._paused
+
+    @property
+    def blocked_reason(self) -> str | None:
+        return ", ".join(sorted(self._blocks)) if self._blocks else None
+
+    @property
+    def blocked(self) -> bool:
+        return bool(self._blocks)
 
     @property
     def current_task_id(self) -> int | None:
@@ -39,5 +48,12 @@ class Control:
     def pause(self) -> None:
         self._paused = True
 
+    def block(self, reason: str) -> None:
+        self._blocks.add(reason)
+
+    def unblock(self, reason: str) -> None:
+        self._blocks.discard(reason)
+
     def resume(self) -> None:
         self._paused = False
+        self._blocks.clear()

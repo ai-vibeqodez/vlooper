@@ -49,8 +49,18 @@ queueing, one throttled status card per task with stop/retry/open-PR buttons, `/
 tails, `/cost`, `/queue`, `/pause` and `/resume`, `/hint`, `/retry`, `/digest` and the rest
 of the SPEC command set. Digests are scheduled at `DIGEST_TIMES` in the configured `TZ`,
 stopped/failed/crash alerts are sent, and owner hints are stored in `kv` and injected into
-the next implement/fix prompt. The auth/billing/disk alert triggers, T2 owner feedback,
-merge polling and T4 blocked-answer handling remain later phases.
+the next implement/fix prompt. The auth/billing/disk alert triggers landed in Phase 7; T2
+owner feedback, merge polling and T4 blocked-answer handling remain later phases.
+
+Phase 7 adds the hardening pass: a DeepSeek 402 stops the current task with a `billing`
+alert and blocks new intake, a 429 or transport failure is retried once at the
+orchestrator level before stopping, and a GitHub 401/403 blocks intake with an alert while
+a GitHub rate limit backs off until its reset time. A maintenance loop enforces the
+7-day/10-workspace and 7-day transcript retention, blocks intake and alerts when free disk
+is below 5 GiB, and unblocks when space returns. The local Compose service has memory and
+pid limits and receives the proxy variables. The live egress-allowlist check, a real-run
+`env` token check, a week of log/disk measurements and backup/restore are still pending the
+VPS deployment.
 
 ## Development
 
@@ -76,6 +86,8 @@ plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login names, `REPOS_PATH`, `DATA
 `WORKSPACE_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED`, `MAX_FIX_ROUNDS`,
 `MAX_REVIEW_ROUNDS`, `CHECK_TIMEOUT`, `POLL_INTERVAL`, `TZ`, `DIGEST_TIMES` and the loop
 limits.
+`HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are passed explicitly to `gh`/`git`, OpenCode
+and the Telegram client; the production stack supplies them and blocks direct egress.
 The complete environment of the final release is listed in [.env.example](.env.example);
 each phase adds the fields it needs.
 

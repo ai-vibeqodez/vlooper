@@ -14,6 +14,7 @@ from vlooper.agent.opencode import OpenCodeRunner
 from vlooper.agent.prompts import fix_prompt, implement_prompt, prompt_hash
 from vlooper.config import Settings
 from vlooper.db import finish_run, kv_pop, record_attempt, set_run_check_output, start_run
+from vlooper.failures import retryable_provider_error, run_stop_reason
 from vlooper.models import RunResult, RunUsage, State, Task
 from vlooper.pipeline.checks import CheckResult, run_check
 from vlooper.pipeline.delivery import Prepared
@@ -64,7 +65,7 @@ class Executor:
         if result.outcome != "completed":
             await pipeline._stop(
                 task,
-                self.run_stop_reason(result, guard),
+                run_stop_reason(result, guard),
                 prepared=prepared,
                 summary=result.summary,
                 check=None,
@@ -133,7 +134,7 @@ class Executor:
                 if result.outcome != "completed":
                     await pipeline._stop(
                         task,
-                        self.run_stop_reason(result, guard),
+                        run_stop_reason(result, guard),
                         prepared=prepared,
                         summary=result.summary,
                         check=check,
@@ -218,77 +219,80 @@ class Executor:
         cancel: asyncio.Event | None,
         discard_dirty: bool = False,
     ) -> tuple[RunResult, int]:
-        run_id = await start_run(
-            self._pool,
-            task.id,
-            role=role,
-            model=model,
-            session_id=session,
-            prompt_hash=prompt_hash(prompt),
-        )
-
         async def progress() -> str:
             return await progress_state(prepared.workspace)
 
-        try:
-            result = await self._runner.run(
-                task_id=task.id,
-                run_id=run_id,
-                title=prepared.details.title,
-                prompt=prompt,
+        for attempt in range(2):
+            run_id = await start_run(
+                self._pool,
+                task.id,
+                role=role,
                 model=model,
-                cwd=prepared.workspace,
                 session_id=session,
-                agent=agent,
-                guard=guard,
-                cancel=cancel,
-                progress=progress,
+                prompt_hash=prompt_hash(prompt),
             )
-        except Exception as exc:
+            try:
+                result = await self._runner.run(
+                    task_id=task.id,
+                    run_id=run_id,
+                    title=prepared.details.title,
+                    prompt=prompt,
+                    model=model,
+                    cwd=prepared.workspace,
+                    session_id=session,
+                    agent=agent,
+                    guard=guard,
+                    cancel=cancel,
+                    progress=progress,
+                )
+            except Exception as exc:
+                await finish_run(
+                    self._pool,
+                    run_id,
+                    outcome="failed",
+                    reason="agent_error",
+                    model=model,
+                    session_id=session,
+                    usage=RunUsage(),
+                    log_path="",
+                )
+                raise AgentRunError(str(exc)) from exc
+            reason = result.reason
+            if discard_dirty and await discard_changes(prepared.workspace):
+                log.warning("reviewer modified the workspace", extra={"task_id": task.id})
+                if reason is None:
+                    reason = "reviewer_violation"
             await finish_run(
                 self._pool,
                 run_id,
-                outcome="failed",
-                reason="agent_error",
+                outcome=result.outcome,
+                reason=reason,
                 model=model,
                 session_id=session,
-                usage=RunUsage(),
-                log_path="",
+                usage=result.usage,
+                log_path=str(result.transcript_path),
             )
-            raise AgentRunError(str(exc)) from exc
-        reason = result.reason
-        if discard_dirty and await discard_changes(prepared.workspace):
-            log.warning("reviewer modified the workspace", extra={"task_id": task.id})
-            if reason is None:
-                reason = "reviewer_violation"
-        await finish_run(
-            self._pool,
-            run_id,
-            outcome=result.outcome,
-            reason=reason,
-            model=model,
-            session_id=session,
-            usage=result.usage,
-            log_path=str(result.transcript_path),
-        )
-        log.info(
-            "agent run finished",
-            extra={
-                "task_id": task.id,
-                "run_id": run_id,
-                "state": task.state.value,
-                "role": role,
-                "model": model,
-                "outcome": result.outcome,
-                "cost": result.usage.cost_usd,
-            },
-        )
-        return result, run_id
-
-    @staticmethod
-    def run_stop_reason(result: RunResult, guard: LoopGuard) -> str:
-        if guard.trip is not None:
-            return guard.trip.value
-        if result.outcome == "interrupted" and result.reason:
-            return result.reason
-        return StopReason.AGENT_FAILED.value
+            log.info(
+                "agent run finished",
+                extra={
+                    "task_id": task.id,
+                    "run_id": run_id,
+                    "state": task.state.value,
+                    "role": role,
+                    "model": model,
+                    "outcome": result.outcome,
+                    "cost": result.usage.cost_usd,
+                },
+            )
+            if (
+                attempt == 0
+                and result.outcome != "completed"
+                and retryable_provider_error(result.error)
+            ):
+                log.warning(
+                    "retrying transient provider error",
+                    extra={"task_id": task.id, "run_id": run_id, "error": result.error},
+                )
+                continue
+            return result, run_id
+        raise AssertionError("unreachable")

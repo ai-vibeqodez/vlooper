@@ -33,6 +33,8 @@ from vlooper.state import (
 log = logging.getLogger(__name__)
 
 StatusCallback = Callable[[Task, str | None], Awaitable[None]]
+AlertCallback = Callable[[str, str], Awaitable[None]]
+BlockCallback = Callable[[str], None]
 
 
 class _PipelineStopped(Exception):
@@ -53,10 +55,14 @@ class TaskPipeline:
         gh: Gh,
         runner: OpenCodeRunner,
         notify: StatusCallback | None = None,
+        alert: AlertCallback | None = None,
+        block: BlockCallback | None = None,
     ) -> None:
         self._pool = pool
         self._settings = settings
         self._callback = notify
+        self._alert = alert
+        self._block = block
         self._delivery = Delivery(pool=pool, settings=settings, repos=repos, gh=gh)
         self._executor = Executor(pool=pool, settings=settings, runner=runner)
         self._reviewer = Reviewer(settings=settings, gh=gh, executor=self._executor)
@@ -178,6 +184,10 @@ class TaskPipeline:
         detail: str | None = None,
     ) -> NoReturn:
         reason_value = str(reason)
+        if reason_value == StopReason.BILLING.value:
+            if self._block is not None:
+                self._block(StopReason.BILLING.value)
+            await self._billing_alert(task)
         stopped = await transition(self._pool, task.id, State.STOPPED, reason=reason_value)
         if prepared is not None:
             try:
@@ -192,6 +202,18 @@ class TaskPipeline:
         await self._delivery.comment(stopped, message, on_pr=True)
         await self._notify(stopped, reason_value)
         raise _PipelineStopped(stopped)
+
+    async def _billing_alert(self, task: Task) -> None:
+        if self._alert is None:
+            return
+        try:
+            await self._alert(
+                "billing",
+                f"DeepSeek billing error (402) in task #{task.id}; intake stopped. "
+                "Top up and use /resume.",
+            )
+        except Exception:
+            log.exception("billing alert failed", extra={"task_id": task.id})
 
     async def _transition(
         self,

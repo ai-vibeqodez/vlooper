@@ -16,7 +16,7 @@ from tests.opencode_support import step_finish, step_start, text_event
 from vlooper.agent.opencode import OpenCodeRunner
 from vlooper.config import ReposConfig, Settings
 from vlooper.github.client import Gh
-from vlooper.pipeline.task import StatusCallback, TaskPipeline
+from vlooper.pipeline.task import AlertCallback, BlockCallback, StatusCallback, TaskPipeline
 
 
 def run_git(args: list[str], cwd: Path) -> str:
@@ -98,6 +98,7 @@ def write_pipeline_opencode(
     responses: list[list[dict[str, Any]]] | None = None,
     write_after: int = 0,
     dirty_calls: tuple[int, ...] = (),
+    exit_codes: tuple[int, ...] = (0,),
 ) -> Path:
     """Fake OpenCode with scripted events per invocation.
 
@@ -116,6 +117,7 @@ import sys
 from pathlib import Path
 
 responses = {responses!r}
+exit_codes = {exit_codes!r}
 # JSON booleans in repr are valid Python constants.
 log_path = Path({str(log_path)!r})
 count_path = Path({str(count_path)!r})
@@ -131,6 +133,7 @@ if count > {write_after!r}:
     Path("done.txt").write_text("done\\n", encoding="utf-8")
 for event in responses[min(count - 1, len(responses) - 1)]:
     print(json.dumps(event), flush=True)
+sys.exit(exit_codes[min(count - 1, len(exit_codes) - 1)])
 """
     path.write_text(source, encoding="utf-8")
     path.chmod(0o755)
@@ -237,7 +240,10 @@ def _pipeline(
     responses: list[list[dict[str, object]]] | None = None,
     write_after: int = 0,
     dirty_calls: tuple[int, ...] = (),
+    exit_codes: tuple[int, ...] = (0,),
     notify: StatusCallback | None = None,
+    alert: AlertCallback | None = None,
+    block: BlockCallback | None = None,
     binary: Path | None = None,
 ) -> TaskPipeline:
     if binary is None:
@@ -248,6 +254,7 @@ def _pipeline(
             responses=responses,
             write_after=write_after,
             dirty_calls=dirty_calls,
+            exit_codes=exit_codes,
         )
     runner = OpenCodeRunner(
         data_dir=settings.data_dir,
@@ -263,6 +270,8 @@ def _pipeline(
         gh=Gh("engineer-test-token", "reviewer-test-token"),
         runner=runner,
         notify=notify,
+        alert=alert,
+        block=block,
     )
 
 

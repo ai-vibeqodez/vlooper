@@ -45,6 +45,8 @@ class StopReason(StrEnum):
     PUSH_REJECTED = "push_rejected"
     GIT_ERROR = "git_error"
     GITHUB_ERROR = "github_error"
+    BILLING = "billing"
+    RATE_LIMIT = "rate_limit"
     UNEXPECTED = "unexpected"
 
 

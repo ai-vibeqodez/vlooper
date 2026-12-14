@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 import signal
+from collections.abc import Awaitable, Callable
 
 import asyncpg
 from aiohttp import web
@@ -11,10 +12,11 @@ from aiohttp import web
 from vlooper.agent.opencode import OpenCodeRunner
 from vlooper.config import ReposConfig, Settings, load_repos, load_settings
 from vlooper.db import create_pool, migrate, next_new_task
-from vlooper.github.client import Gh
+from vlooper.github.client import Gh, GhAuthError, GhRateLimitError, rate_limit_delay
 from vlooper.github.scanner import Scanner
 from vlooper.http import create_app
-from vlooper.logging import configure_logging
+from vlooper.logging import configure_logging, redact
+from vlooper.maintenance import Maintenance
 from vlooper.pipeline.task import StatusCallback, TaskPipeline
 from vlooper.state import task_lease
 from vlooper.telegram.bot import TelegramApp
@@ -36,6 +38,7 @@ async def _worker_loop(
     scanner: Scanner,
     control: Control,
     notify: StatusCallback,
+    alert: Callable[[str, str], Awaitable[None]],
     stop: asyncio.Event,
 ) -> None:
     workflow = TaskPipeline(
@@ -45,6 +48,8 @@ async def _worker_loop(
         gh=gh,
         runner=OpenCodeRunner(data_dir=settings.data_dir, api_key=settings.deepseek_api_key),
         notify=notify,
+        alert=alert,
+        block=control.block,
     )
     try:
         recovered = await workflow.recover()
@@ -53,9 +58,29 @@ async def _worker_loop(
     except Exception:
         log.exception("crash recovery failed")
     while not stop.is_set():
+        if control.blocked:
+            await _wait(stop, settings.poll_interval)
+            continue
         try:
             await scanner.scan()
             task = None if control.paused else await next_new_task(pool)
+        except GhRateLimitError as exc:
+            delay = rate_limit_delay(exc.reset_at, fallback=settings.poll_interval)
+            log.warning("github rate limited; backing off", extra={"retry_after": delay})
+            await _wait(stop, delay)
+            continue
+        except GhAuthError as exc:
+            control.block("github_auth")
+            log.error("github authentication failed", extra={"error": str(exc)})
+            try:
+                await alert(
+                    "github_auth",
+                    "GitHub authentication failed; intake stopped. Fix credentials and restart. "
+                    f"{redact(str(exc))}",
+                )
+            except Exception:
+                log.exception("github auth alert failed")
+            continue
         except Exception:
             log.exception("github scan failed")
             await _wait(stop, settings.poll_interval)
@@ -111,6 +136,14 @@ async def _serve(settings: Settings, repos: ReposConfig) -> None:
         await web.TCPSite(runner, "0.0.0.0", settings.http_port).start()
         log.info("vlooper started", extra={"port": settings.http_port, "migrations": applied})
         await telegram.start()
+        maintenance = Maintenance(
+            pool=pool,
+            settings=settings,
+            control=control,
+            alert=telegram.notifier.alert,
+            check_interval=float(settings.poll_interval),
+        )
+        housekeeping = asyncio.create_task(maintenance.loop(stop), name="maintenance")
         worker = asyncio.create_task(
             _worker_loop(
                 settings,
@@ -120,6 +153,7 @@ async def _serve(settings: Settings, repos: ReposConfig) -> None:
                 scanner,
                 control,
                 telegram.notifier.notify_task,
+                telegram.notifier.alert,
                 stop,
             ),
             name="worker",
@@ -133,9 +167,12 @@ async def _serve(settings: Settings, repos: ReposConfig) -> None:
                 await worker
             finally:
                 try:
-                    await telegram.close()
+                    await housekeeping
                 finally:
-                    await runner.cleanup()
+                    try:
+                        await telegram.close()
+                    finally:
+                        await runner.cleanup()
     finally:
         await pool.close()
 

@@ -119,6 +119,8 @@ async def queue_text(pool: asyncpg.Pool, control: Control) -> str:
     lines = []
     if control.paused:
         lines.append("Intake is paused.")
+    if control.blocked_reason:
+        lines.append(f"Intake is blocked: {control.blocked_reason}.")
     if not rows:
         lines.append("Queue is empty.")
         return "\n".join(lines)

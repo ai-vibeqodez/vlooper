@@ -1,11 +1,17 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from tests.fakes import FakeTools
-from vlooper.github.client import Gh, GhAuthError, GhRateLimitError, TokenRole
+from vlooper.github.client import (
+    Gh,
+    GhAuthError,
+    GhRateLimitError,
+    TokenRole,
+    rate_limit_delay,
+)
 
 
 def test_token_selection_and_filtered_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -72,3 +78,10 @@ def test_authentication_error_mapped(tmp_path: Path, monkeypatch: pytest.MonkeyP
     gh = Gh("bad-token", "reviewer-token")
     with pytest.raises(GhAuthError):
         asyncio.run(gh.run(["issue", "list"]))
+
+
+def test_rate_limit_delay_waits_for_reset() -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    assert rate_limit_delay(None, fallback=60, now=now) == 60
+    assert rate_limit_delay(now + timedelta(seconds=30), fallback=60, now=now) == 30
+    assert rate_limit_delay(now - timedelta(seconds=5), fallback=60, now=now) == 1.0

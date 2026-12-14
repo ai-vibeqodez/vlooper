@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from vlooper.agent.guard import LoopGuard
 from vlooper.agent.prompts import review_fix_prompt, review_prompt, review_retry_prompt
 from vlooper.config import Settings
+from vlooper.failures import run_stop_reason
 from vlooper.github.client import Gh, GhError
 from vlooper.github.pr import ReviewVerdict, mark_ready, post_review
 from vlooper.models import RunResult, State, Task
@@ -178,7 +179,7 @@ class Reviewer:
             if outcome.verdict is None:
                 await pipeline._stop(
                     task,
-                    Executor.run_stop_reason(outcome.run, guard),
+                    run_stop_reason(outcome.run, guard),
                     prepared=prepared,
                     summary=summary,
                     check=check,
@@ -209,7 +210,7 @@ class Reviewer:
             if result.outcome != "completed":
                 await pipeline._stop(
                     task,
-                    Executor.run_stop_reason(result, guard),
+                    run_stop_reason(result, guard),
                     prepared=prepared,
                     summary=summary,
                     check=check,
