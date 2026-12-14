@@ -16,11 +16,22 @@ class Settings(BaseSettings):
     db_dsn: str
     gh_token_engineer: SecretStr
     gh_token_reviewer: SecretStr
+    deepseek_api_key: SecretStr
     org: str = "ai-warevo"
     owner_login: str = "loktionov129"
     bot_login: str = "ai-vibeqodez"
     reviewer_login: str = "senior-architect"
     repos_path: Path = Path("repos.yaml")
+    data_dir: Path = Path("/data")
+    model_default: str = Field(default="deepseek/deepseek-flash#high", min_length=1)
+    model_escalated: str = Field(default="deepseek/deepseek-v4-pro#high", min_length=1)
+    max_minutes: float = Field(default=90, gt=0)
+    max_steps: int = Field(default=60, ge=1)
+    max_minutes_without_progress: float = Field(default=20, gt=0)
+    max_steps_without_progress: int = Field(default=25, ge=1)
+    max_repeated_tool_input: int = Field(default=3, ge=2)
+    max_tokens: int = Field(default=3_000_000, ge=1)
+    max_same_failure: int = Field(default=2, ge=2)
     http_port: int = Field(default=8090, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
@@ -36,6 +47,13 @@ class Settings(BaseSettings):
     def _check_token(cls, value: SecretStr) -> SecretStr:
         if not value.get_secret_value().strip():
             raise ValueError("GitHub tokens must not be empty")
+        return value
+
+    @field_validator("deepseek_api_key")
+    @classmethod
+    def _check_deepseek_key(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("DEEPSEEK_API_KEY must not be empty")
         return value
 
     @property

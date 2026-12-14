@@ -2,10 +2,12 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Literal
 
 TaskKind = Literal["issue", "pr"]
 TriggerSource = Literal["T1", "T2", "T3", "T4"]
+RunOutcome = Literal["completed", "failed", "interrupted"]
 
 
 class State(StrEnum):
@@ -55,3 +57,38 @@ class Trigger:
     comment_id: int | None = None
     body: str | None = None
     review_state: str | None = None
+
+
+@dataclass(slots=True)
+class RunUsage:
+    cost_usd: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return (
+            self.input_tokens
+            + self.output_tokens
+            + self.reasoning_tokens
+            + self.cache_read_tokens
+            + self.cache_write_tokens
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RunResult:
+    session_id: str
+    exit_code: int
+    outcome: RunOutcome
+    reason: str | None
+    summary: str
+    error: str | None
+    usage: RunUsage
+    transcript_path: Path
+    stderr_tail: str
+    duration_seconds: float
+    steps: int

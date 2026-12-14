@@ -18,11 +18,16 @@ v2 is a rewrite. The v1 tree is preserved in history under the `v1-final` tag.
 
 ## Status
 
-Phase 0 (OpenCode spike) and Phase 1 (skeleton) are done. Phase 2 adds the GitHub layer:
-an async `gh` wrapper with per-role tokens and rate-limit mapping, the T1–T4 scanner with
-author whitelist and watermarks, fork/clone/fetch/rebase/push helpers, draft PR
-create/reuse, reviewer posting, merge polling and the `ci_available` preflight. The OpenCode
-runner, pipeline, review loop and Telegram interface are later phases.
+Phase 0 (OpenCode spike) and Phase 1 (skeleton) are done. Phase 2 (merged as PR #35) adds
+the GitHub layer: an async `gh` wrapper with per-role tokens and rate-limit mapping, the
+T1–T4 scanner with author whitelist and watermarks, fork/clone/fetch/rebase/push helpers,
+draft PR create/reuse, reviewer posting, merge polling and the `ci_available` preflight.
+
+Phase 3 adds the OpenCode runner: the pinned V2 invocation, a filtered child environment,
+streaming NDJSON events with a redacted zstd transcript, cost/token accounting, and
+SIGTERM→SIGKILL abort. It also adds the loop guards (wall clock, steps, file progress,
+repeated tool input, tokens, repeated failures) and the implement/fix/review prompt
+templates. The task pipeline, review loop and Telegram interface are later phases.
 
 ## Development
 
@@ -42,10 +47,11 @@ make down
 override it. The test refuses to run against a database whose name does not end in `_test`.
 
 Configuration comes from the environment; missing required values fail at startup. The
-current code consumes `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER` (all required),
-plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login names and `REPOS_PATH`. The complete
-environment of the final release is listed in [.env.example](.env.example); each phase adds
-the fields it needs.
+current code consumes `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER` and
+`DEEPSEEK_API_KEY` (all required), plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login
+names, `REPOS_PATH`, `DATA_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED` and the loop limits.
+The complete environment of the final release is listed in [.env.example](.env.example);
+each phase adds the fields it needs.
 
 Live GitHub checks against the lab repository are skipped unless `VLOOPER_LIVE_REPO` and
 `GH_TOKEN_ENGINEER` are set; `GH_TOKEN_REVIEWER` additionally enables the reviewer test:
