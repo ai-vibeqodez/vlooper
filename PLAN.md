@@ -95,6 +95,11 @@ Goal: the repository can be built, run, and checked.
 DoD: `docker compose up` starts the service; `/health` returns 200; `/metrics` responds;
 `make ci` is green; a unit test covers config fail-fast and DB migration idempotency.
 
+Status 2026-12-14: implemented. Verified locally: `make ci` green, Compose stack starts,
+`/health` 200, `/metrics` 200, graceful SIGTERM exit 0, image contains OpenCode 2.5.1.
+The `v1-final` tag is on the v1 commit; the owner pushes it to `ai-warevo` (the engineer
+has no write access there). Awaiting review and merge.
+
 ## 3. Phase 2 — GitHub layer
 
 Goal: the bot can observe and act on GitHub with the right credentials.

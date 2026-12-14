@@ -1,61 +1,48 @@
 [project]
 name = "vlooper"
-version = "0.1.0"
-description = "AI Git-Flow automation orchestrator (vLooper)"
+version = "2.0.0"
+description = "Autonomous AI engineer: GitHub issues -> fork -> OpenCode -> pull request"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
-    "textual>=0.40.0",
-    "rich>=13.0.0",
-    "python-dotenv>=1.2.4",
+    "aiohttp>=3.11,<4",
+    "asyncpg>=0.30,<1",
+    "pydantic-settings>=2.7,<3",
 ]
 
 [project.scripts]
 vlooper = "vlooper.__main__:main"
-vlooper-tui = "vlooper.__main__:main_tui"
-vlooper-retry = "vlooper.__main__:main_retry"
-check = "check:main"
-analyze = "analyze_unused:analyze"
 
 [dependency-groups]
 dev = [
-    "black>=26.5.1",
-    "mypy>=2.4.0",
-    "pylint>=4.1.2",
-    "pytest>=9.1.1",
-    "pytest-cov>=7.1.0",
-    "ruff>=0.16.10",
+    "mypy>=1.14",
+    "pytest>=8.3",
+    "ruff>=0.9",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/vlooper"]
+
 [tool.ruff]
-# Configuration for Ruff
+target-version = "py312"
+line-length = 100
 
 [tool.ruff.lint]
-ignore = ["BLE001"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["I001", "RUF059"]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC"]
 
 [tool.mypy]
-# Configuration for Mypy
-[[tool.mypy.overrides]]
-module = "tests.*"
-ignore_missing_imports = true
+python_version = "3.12"
+strict = true
+mypy_path = "src"
 
-[tool.black]
-target-version = ["py312"]
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
-[tool.pylint.messages_control]
-disable = [
-    "broad-exception-caught",
-]
-
-[tool.pylint.design]
-min-public-methods = 1
+addopts = "-q"

@@ -1,0 +1,11 @@
+# Repositories eligible for autonomous work.
+# vpsqa (deployment) and .github (organization config) are never touched.
+org: ai-warevo
+exclude: [vpsqa, .github]
+overrides: {}
+# overrides:
+#   <repo>:
+#     default_branch: main
+#     test_command: uv run pytest -q
+#     install_command: uv sync
+#     check_timeout: 1200

@@ -1,0 +1,36 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: vlooper
+          POSTGRES_PASSWORD: vlooper
+          POSTGRES_DB: vlooper_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vlooper -d vlooper_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      VLOOPER_TEST_DB_DSN: postgresql://vlooper:vlooper@127.0.0.1:5432/vlooper_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: make ci
