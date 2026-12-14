@@ -100,3 +100,11 @@ Live GitHub checks against the lab repository are skipped unless `VLOOPER_LIVE_R
 Production runs inside the `vpsqa` stack: it receives `DB_DSN`, `HTTP(S)_PROXY` and all
 secrets from the vpsqa Ansible vault. Those values are never committed here and never
 sent to the agent. See [SPEC.md](SPEC.md) §12, §14 and §17.
+
+## Release
+
+`VERSION` is the image tag (bare `X.Y.Z`). The `on_wfd__release` workflow builds
+`deploy/Dockerfile`, smokes the image, and pushes `ghcr.io/ai-warevo/vlooper:<VERSION>` and
+`:latest` only from `main`. Bump `VERSION` in a commit, then run the workflow manually.
+The package becomes public once, by hand, after the first push; the vpsqa stack pulls it
+without credentials.
