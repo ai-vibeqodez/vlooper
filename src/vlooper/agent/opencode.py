@@ -209,6 +209,7 @@ class OpenCodeRunner:
         summary = ""
         error: str | None = None
         steps = 0
+        retries = 0
         try:
             while True:
                 raw_line = await stdout.readline()
@@ -237,6 +238,8 @@ class OpenCodeRunner:
                     _cost(usage, part)
                 elif kind == "error":
                     error = redact(_event_error(event) or "OpenCode error")
+                elif kind == "retry":
+                    retries += 1
                 trip = guard.observe(event)
                 if trip is not None:
                     abort(trip.value)
@@ -267,6 +270,8 @@ class OpenCodeRunner:
                 "model": model,
                 "outcome": outcome,
                 "reason": reason,
+                "error": error,
+                "retries": retries,
                 "cost": usage.cost_usd,
                 "tokens": usage.total_tokens,
                 "steps": steps,
