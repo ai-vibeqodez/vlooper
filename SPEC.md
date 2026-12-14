@@ -193,60 +193,81 @@ Pinned OpenCode **V2 2.5.1** (`opencode` binary and its `opencode.db` under
 
 ### 6.1 Invocation
 
-One process per run, working directory = the task workspace:
+One process per run, working directory = the task workspace. Verified form (Phase 0,
+OpenCode 2.5.1; see [OPENCODE-SPIKE.md](docs/OPENCODE-SPIKE.md)):
 
 ```
-opencode run --standalone --format json --auto --title "<task>" \
+opencode --standalone run --format json --auto --title "<task>" \
   -m deepseek/deepseek-flash#high \
+  --session <session_id> \
   "<prompt>"
 ```
 
 * `--standalone` guarantees a private server per process; the shared background service
-  is never used.
-* `--auto` is required because a non-interactive run rejects every `ask` permission.
-  The safety boundary is the container, not the approval prompt (§14).
-* Continuation rounds reuse the same session: `-s <session_id>`; a new task always gets
-  a new session.
-* Model escalation replaces `-m` on attempt 3 and for reviews (§11).
+  is never used. `--standalone`, `--auto`, `--print-logs`, `--log-level` and `--server`
+  are global flags; `run` adds `--format default|json`, `--session/-s`,
+  `--continue/-c`, `-m provider/model#variant`, `--agent`, `--title`, `--file`,
+  `--thinking`, `--fork`, `--worktree`.
+* `--auto` auto-approves permissions that are not explicitly denied. The safety boundary
+  is the container and the explicit deny rules, not the approval prompt (§14).
+* Continuation rounds reuse the same session: `--session <id>` (`-s`) continues an
+  existing session or creates it if it does not exist; a new task always gets a new
+  session.
+* Model escalation replaces `-m` on attempt 3 and for reviews (§11). The `#high` variant
+  is part of the model string (`-m provider/model#variant`).
 * The agent never commits, pushes, or opens PRs; those are orchestrator actions. The
   prompt says so and the environment has no GitHub credentials.
 
 ### 6.2 Output
 
-`--format json` writes NDJSON to stdout, service text to stderr. vLooper consumes:
+`--format json` writes NDJSON to stdout, service text to stderr. Event `type` values are
+snake_case (`step_start`, `step_finish`, …); top-level fields are `type`, `timestamp`,
+`sessionID`, `part`, and `part.type` uses hyphens (`step-finish`). vLooper consumes:
 
 | `type` | Use |
 |---|---|
-| `text` | assistant text; final summary for the PR body |
-| `reasoning` | not forwarded to Telegram (volume); counted only |
-| `tool_use` | progress card, loop detection (input hash) |
-| `step-start` | step counter for guards |
-| `step-finish` | cost and tokens (input, output, reasoning, cache) |
+| `text` | assistant text in `part.text`; final summary for the PR body |
+| `tool_use` | `part.tool` and `part.state` (`status`, `input`, `error`); progress card, loop detection |
+| `step_start` | step counter for guards |
+| `step_finish` | `part.reason`, `part.cost` (USD) and `part.tokens` (`input`, `output`, `reasoning`, `cache.{read,write}`) |
 | `error`, `retry` | surfaced in the status card and logs |
 
-Unknown event types are ignored, never fatal. The full stream is written to
+There is no separate `reasoning` event: reasoning tokens appear only in
+`step_finish.part.tokens.reasoning` and are counted, never forwarded. Unknown event types
+are ignored, never fatal. The full stream is written to
 `/data/logs/<task>/<run>.ndjson.zst` for post-mortems.
 
 ### 6.3 Configuration
 
-The image ships `~/.config/opencode/opencode.json` with:
+The image ships `/etc/opencode/opencode.json` (system config; project-level
+`opencode.json` was not picked up in the root container used in Phase 0) with:
 
-* a `vlooper` agent (model, `steps: 60`, prompt prefix) for implementation rounds;
-* `permissions` that allow workspace tools and explicitly **deny** `external_directory`
-  and any action outside the workspace;
+* an `agent.vlooper` definition: `model` (supports `provider/model#variant`),
+  `steps: 60`, and `prompt` (the agent's system prompt), used for implementation rounds;
+* `permissions`: an ordered list of `{action, resource, effect: allow|ask|deny}` where
+  the last matching entry wins. The built-in default agent starts with an allow-all
+  entry, so the config appends an explicit
+  `{action: "external_directory", resource: "*", effect: "deny"}` rule. A rule without a
+  matching entry defaults to `ask`.
 * automatic compaction enabled.
+
+The explicit `external_directory` deny was verified at runtime: a read of
+`/etc/hostname` under `--auto` returns `Permission denied: external_directory` and the
+model never sees the file. `opencode debug config` / `opencode debug agents` print the
+resolved sources and agents for pinning the JSON spelling.
 
 The reviewer uses the built-in `plan` agent, which does not edit ordinary files, plus the
 review prompt. If a reviewer run leaves a dirty workspace, the changes are discarded and
 the run is recorded as a reviewer violation.
 
-Exact key names and defaults are pinned in Phase 0 against the installed CLI; the spec
-fixes the intent, not the JSON spelling.
-
 ### 6.4 Failure and abort
 
 * SIGTERM to the process group, 10 s grace, then SIGKILL. A killed run is `interrupted`.
+  Verified: SIGTERM to the container stops the client in under a second with exit code
+  143 and leaves no orphan process.
 * A crash of OpenCode is retried once with the same session; a second crash stops the task.
+* An unusable provider ends the stream with an `error` event (`provider.no-route:
+  Model unavailable: <model>`) and exit code 1.
 * Session ids and cost counters are persisted after each run, so a resumed task can
   continue the same OpenCode conversation.
 

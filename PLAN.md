@@ -67,6 +67,13 @@ DoD: a written result in this plan's appendix or a short note in the PR: command
 sample, cost sample, abort behaviour, and the decision V2 (default) or V1 fallback.
 Verify: the commands above run from the plan, not from memory.
 
+Status 2026-12-14: **done** on the VPS — result in
+[docs/OPENCODE-SPIKE.md](docs/OPENCODE-SPIKE.md). Decision: V2 2.5.1, no V1 fallback.
+Verified: model list with key, `#high` variant, NDJSON types, `step_finish` cost/tokens,
+`--session` continuity, SIGTERM abort (exit 143, no orphan), `external_directory` deny
+under `--auto`, escalation model, config/agent keys. Not exercised: runtime `steps` cap,
+`retry` event, `plan` reviewer on a dirty workspace (Phase 3).
+
 ## 2. Phase 1 — Skeleton and quality gate
 
 Goal: the repository can be built, run, and checked.
