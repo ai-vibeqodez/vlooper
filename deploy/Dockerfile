@@ -32,7 +32,7 @@ RUN useradd --uid 10001 --home-dir /data --no-create-home --shell /usr/sbin/nolo
  && chown vlooper:vlooper /data
 
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md repos.yaml ./
 COPY src ./src
 RUN UV_CACHE_DIR=/tmp/uv-cache uv sync --frozen --no-dev \
       --python /usr/bin/python3.12 --no-python-downloads \

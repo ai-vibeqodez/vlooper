@@ -6,7 +6,7 @@ import signal
 
 from aiohttp import web
 
-from vlooper.config import Settings, load_settings
+from vlooper.config import Settings, load_repos, load_settings
 from vlooper.db import create_pool, migrate
 from vlooper.http import create_app
 from vlooper.logging import configure_logging
@@ -47,6 +47,8 @@ def main() -> None:
     settings = load_settings()
     configure_logging(settings.log_level)
     try:
+        repos = load_repos(settings.repos_path, expected_org=settings.org)
+        log.info("repositories loaded", extra={"org": repos.org, "excluded": repos.exclude})
         asyncio.run(_serve(settings))
     except Exception:
         log.exception("vlooper stopped with an error")

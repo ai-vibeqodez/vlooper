@@ -20,8 +20,9 @@ disagree, the spec wins.
 * `agent/opencode.py` is the only module that knows the OpenCode CLI and its event format.
   The CLI is pinned to OpenCode V2 `2.5.1`; the invocation and event names are fixed by
   `SPEC.md` §6 and [docs/OPENCODE-SPIKE.md](docs/OPENCODE-SPIKE.md).
-* `github/client.py` is the only module that runs `gh`. `pipeline/workspace.py` owns git
-  operations. The agent never commits, pushes, or opens PRs.
+* `github/client.py` is the only module that runs `gh`. `github/fork.py` owns the
+  fork/clone/fetch/rebase/push git plumbing and `pipeline/workspace.py` owns branch, diff
+  and commit operations. The agent never commits, pushes, or opens PRs.
 * Source files stay under 300 lines. Split by responsibility before crossing the limit.
 * No second orchestration layer, no ORM, no second database. PostgreSQL only, plain SQL
   migrations applied at startup.
