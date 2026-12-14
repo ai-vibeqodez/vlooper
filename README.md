@@ -90,8 +90,11 @@ limits.
 The active model provider is selected by `MODEL_DEFAULT` and `MODEL_ESCALATED`:
 `deepseek/*` models require `DEEPSEEK_API_KEY`; OpenAI-compatible providers use the
 `gateway` provider id with `MODEL_BASE_URL`, `MODEL_API_KEY` and model references such as
-`gateway/<model-id>`. Both keys may be configured at once. A new provider host must also be
-added to the egress allowlist in `vpsqa`. See [.env.example](.env.example) for an example.
+`gateway/<model-id>`; Z.AI's built-in `zai-coding-plan` provider uses `ZHIPU_API_KEY` and
+models such as `zai-coding-plan/glm-5.4` (pinned to the Anthropic Messages endpoint at
+`https://api.z.ai/api/anthropic/v1`). The keys may be configured at once. A new
+provider host must also be added to the egress allowlist in `vpsqa`. See
+[.env.example](.env.example) for examples.
 
 `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are passed explicitly to `gh`/`git`, OpenCode
 and the Telegram client; the production stack supplies them and blocks direct egress.

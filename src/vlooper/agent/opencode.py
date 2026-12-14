@@ -87,9 +87,10 @@ class OpenCodeRunner:
         watch_interval: float = 0.5,
     ) -> None:
         if not any(
-            provider_env.get(name, "").strip() for name in ("DEEPSEEK_API_KEY", "MODEL_API_KEY")
+            provider_env.get(name, "").strip()
+            for name in ("DEEPSEEK_API_KEY", "MODEL_API_KEY", "ZHIPU_API_KEY")
         ):
-            raise ValueError("OpenCode requires DEEPSEEK_API_KEY or MODEL_API_KEY")
+            raise ValueError("OpenCode requires a model provider API key")
         if abort_grace_seconds <= 0:
             raise ValueError("abort_grace_seconds must be positive")
         if watch_interval <= 0:

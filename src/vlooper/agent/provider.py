@@ -16,6 +16,7 @@ _PROVIDER_ENV_NAMES = frozenset(
         "MODEL_BASE_URL",
         "DEEPSEEK_API_KEY",
         "MODEL_API_KEY",
+        "ZHIPU_API_KEY",
     }
 )
 _ALLOWED_NAMES = _ENV_NAMES | _NETWORK_NAMES

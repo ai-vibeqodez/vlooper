@@ -14,6 +14,7 @@ _ENV_NAMES = (
     "DEEPSEEK_API_KEY",
     "MODEL_API_KEY",
     "MODEL_BASE_URL",
+    "ZHIPU_API_KEY",
     "TG_BOT_TOKEN",
     "TG_ALLOWED_USER_IDS",
     "TG_CHAT_ID",
@@ -126,6 +127,14 @@ def test_provider_env_exposes_only_the_active_provider_key(
     assert "MODEL_API_KEY" not in deepseek_env
     assert deepseek_env["DEEPSEEK_API_KEY"] == "deepseek-test-key"
 
+    monkeypatch.setenv("ZHIPU_API_KEY", "zai-test-key")
+    monkeypatch.setenv("MODEL_DEFAULT", "zai-coding-plan/glm-5.4")
+    monkeypatch.setenv("MODEL_ESCALATED", "zai-coding-plan/glm-5.4")
+    zai_env = load_settings().provider_env()
+    assert "DEEPSEEK_API_KEY" not in zai_env
+    assert "MODEL_API_KEY" not in zai_env
+    assert zai_env["ZHIPU_API_KEY"] == "zai-test-key"
+
 
 def test_gateway_models_require_key_and_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_required(monkeypatch)
@@ -134,6 +143,14 @@ def test_gateway_models_require_key_and_base_url(monkeypatch: pytest.MonkeyPatch
         load_settings()
     monkeypatch.setenv("MODEL_API_KEY", "gateway-test-key")
     with pytest.raises(ValidationError, match="MODEL_BASE_URL"):
+        load_settings()
+
+
+def test_zai_models_require_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required(monkeypatch)
+    monkeypatch.setenv("MODEL_DEFAULT", "zai-coding-plan/glm-5.4")
+    monkeypatch.setenv("MODEL_ESCALATED", "zai-coding-plan/glm-5.4")
+    with pytest.raises(ValidationError, match="ZHIPU_API_KEY"):
         load_settings()
 
 
@@ -189,6 +206,9 @@ def test_opencode_config_selects_provider_by_env() -> None:
         "{env:MODEL_ESCALATED_ID}",
     }
     assert config["agent"]["vlooper"]["model"] == "{env:MODEL_DEFAULT}"
+    zai = config["providers"]["zai-coding-plan"]
+    assert zai["settings"]["baseURL"] == "https://api.z.ai/api/anthropic/v1"
+    assert zai["models"]["glm-5.4"]["package"] == "@opencode/ai/providers/zai-coding-plan/messages"
 
 
 def test_repos_config_loaded(tmp_path: Path) -> None:

@@ -12,6 +12,14 @@
         "{env:MODEL_DEFAULT_ID}": {},
         "{env:MODEL_ESCALATED_ID}": {}
       }
+    },
+    "zai-coding-plan": {
+      "settings": { "baseURL": "https://api.z.ai/api/anthropic/v1" },
+      "models": {
+        "glm-5.4": {
+          "package": "@opencode/ai/providers/zai-coding-plan/messages"
+        }
+      }
     }
   },
   "agent": {

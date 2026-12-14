@@ -9,7 +9,7 @@ import yaml
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_SUPPORTED_MODEL_PROVIDERS = frozenset({"deepseek", "gateway"})
+_SUPPORTED_MODEL_PROVIDERS = frozenset({"deepseek", "gateway", "zai-coding-plan"})
 
 
 class Settings(BaseSettings):
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr | None = None
     model_api_key: SecretStr | None = None
     model_base_url: str | None = None
+    zhipu_api_key: SecretStr | None = None
     tg_bot_token: SecretStr
     tg_allowed_user_ids: str
     tg_chat_id: int
@@ -65,7 +66,7 @@ class Settings(BaseSettings):
             raise ValueError("GitHub tokens must not be empty")
         return value
 
-    @field_validator("deepseek_api_key", "model_api_key")
+    @field_validator("deepseek_api_key", "model_api_key", "zhipu_api_key")
     @classmethod
     def _check_provider_key(cls, value: SecretStr | None) -> SecretStr | None:
         if value is None or not value.get_secret_value().strip():
@@ -127,7 +128,7 @@ class Settings(BaseSettings):
         if unknown:
             raise ValueError(
                 "Unsupported model provider(s): "
-                f"{', '.join(sorted(unknown))}; use deepseek or gateway"
+                f"{', '.join(sorted(unknown))}; use deepseek, gateway or zai-coding-plan"
             )
         if "deepseek" in providers and self.deepseek_api_key is None:
             raise ValueError("DEEPSEEK_API_KEY is required for deepseek/ models")
@@ -136,6 +137,8 @@ class Settings(BaseSettings):
                 raise ValueError("MODEL_API_KEY is required for gateway/ models")
             if self.model_base_url is None:
                 raise ValueError("MODEL_BASE_URL is required for gateway/ models")
+        if "zai-coding-plan" in providers and self.zhipu_api_key is None:
+            raise ValueError("ZHIPU_API_KEY is required for zai-coding-plan/ models")
         return self
 
     @property
@@ -173,6 +176,8 @@ class Settings(BaseSettings):
             assert self.model_base_url is not None
             env["MODEL_API_KEY"] = self.model_api_key.get_secret_value()
             env["MODEL_BASE_URL"] = self.model_base_url
+        if "zai-coding-plan" in self.model_providers and self.zhipu_api_key is not None:
+            env["ZHIPU_API_KEY"] = self.zhipu_api_key.get_secret_value()
         return env
 
     @property

@@ -65,6 +65,7 @@ def test_opencode_env_keeps_only_contract_and_opencode_values() -> None:
         {
             "DEEPSEEK_API_KEY": "new-key",
             "MODEL_API_KEY": "gateway-key",
+            "ZHIPU_API_KEY": "zai-key",
             "MODEL_BASE_URL": "https://tokenplan.su/v1",
             "MODEL_DEFAULT": "gateway/model",
             "MODEL_DEFAULT_ID": "model",
@@ -77,6 +78,7 @@ def test_opencode_env_keeps_only_contract_and_opencode_values() -> None:
         "LANG": "C.UTF-8",
         "DEEPSEEK_API_KEY": "new-key",
         "MODEL_API_KEY": "gateway-key",
+        "ZHIPU_API_KEY": "zai-key",
         "MODEL_BASE_URL": "https://tokenplan.su/v1",
         "MODEL_DEFAULT": "gateway/model",
         "MODEL_DEFAULT_ID": "model",
