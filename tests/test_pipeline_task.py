@@ -17,6 +17,7 @@ from tests.pipeline_support import (
     _settings,
     _tool,
     init_git_repos,
+    review_events,
     run_git,
 )
 from vlooper.db import create_pool, insert_task
@@ -44,17 +45,20 @@ def test_issue_becomes_a_draft_pr(
                 pool,
                 settings,
                 tmp_path,
-                events=_events("Implemented the parser fix."),
+                responses=[
+                    _events("Implemented the parser fix."),
+                    review_events("approve", "The parser fix looks correct."),
+                ],
                 notify=notify,
             )
             final = await pipeline.run(task.id)
-            assert final.state is State.PR_OPEN
+            assert final.state is State.READY
             assert final.branch == BRANCH
             assert final.pr_number == 7
             assert final.attempts == 1
             assert final.session_id is not None
             assert final.fix_rounds == 0
-            assert seen[-1] is State.PR_OPEN
+            assert seen[-1] is State.READY
             assert State.CHECKING in seen and State.PUSHING in seen
 
             run_row = await pool.fetchrow("SELECT * FROM runs ORDER BY id")
@@ -67,6 +71,10 @@ def test_issue_becomes_a_draft_pr(
             assert run_row["tokens_output"] == 5
             assert run_row["cost_usd"] > 0
             assert run_row["log_path"]
+            runs = await pool.fetch("SELECT * FROM runs ORDER BY id")
+            assert [row["role"] for row in runs] == ["implement", "review"]
+            assert runs[1]["model"] == "deepseek/deepseek-v4-pro#high"
+            assert runs[1]["outcome"] == "completed"
         finally:
             await pool.close()
 
@@ -87,6 +95,11 @@ def test_issue_becomes_a_draft_pr(
     issue_comments = _comment_bodies(tools, ["issue", "comment"])
     assert any("started work" in text for text in issue_comments)
     assert any("Opened draft PR #7" in text for text in issue_comments)
+    review_call = next(call for call in tools.calls("gh") if call["argv"][:2] == ["pr", "review"])
+    assert review_call["token"] == "reviewer-test-token"
+    assert "--approve" in review_call["argv"]
+    ready_call = next(call for call in tools.calls("gh") if call["argv"][:2] == ["pr", "ready"])
+    assert ready_call["token"] == "engineer-test-token"
 
 
 def test_no_checks_still_opens_a_draft_pr(
@@ -110,11 +123,14 @@ def test_no_checks_still_opens_a_draft_pr(
                 pool,
                 settings,
                 tmp_path,
-                events=_events("Implemented without a test suite."),
+                responses=[
+                    _events("Implemented without a test suite."),
+                    review_events(),
+                ],
                 notify=notify,
             )
             final = await pipeline.run(task.id)
-            assert final.state is State.PR_OPEN
+            assert final.state is State.READY
             assert final.pr_number == 7
             run_row = await pool.fetchrow("SELECT * FROM runs ORDER BY id")
             assert run_row is not None
@@ -167,10 +183,16 @@ def test_existing_pr_task_reuses_its_branch_and_pr(
             )
             assert task is not None
             pipeline = _pipeline(
-                pool, settings, tmp_path, events=_events("Finished the pull request.")
+                pool,
+                settings,
+                tmp_path,
+                responses=[
+                    _events("Finished the pull request."),
+                    review_events(),
+                ],
             )
             final = await pipeline.run(task.id)
-            assert final.state is State.PR_OPEN
+            assert final.state is State.READY
             assert final.pr_number == 7
             assert final.branch == PR_BRANCH
         finally:
@@ -202,20 +224,24 @@ def test_failing_check_triggers_one_fix_round(
                 pool,
                 settings,
                 tmp_path,
-                events=_events("Completed after the check failed."),
+                responses=[
+                    _events("Completed after the check failed."),
+                    _events("Completed after the check failed."),
+                    review_events(),
+                ],
                 write_after=1,
                 notify=notify,
             )
             final = await pipeline.run(task.id)
-            assert final.state is State.PR_OPEN
+            assert final.state is State.READY
             assert final.fix_rounds == 1
             assert final.attempts == 2
             assert seen.count(State.FIXING) == 1
 
             rows = await pool.fetch("SELECT * FROM runs ORDER BY id")
-            assert [row["role"] for row in rows] == ["implement", "fix"]
-            assert [row["outcome"] for row in rows] == ["completed", "completed"]
-            assert _check_outputs(list(rows)) == ["done.txt missing", "checks passed"]
+            assert [row["role"] for row in rows] == ["implement", "fix", "review"]
+            assert [row["outcome"] for row in rows] == ["completed", "completed", "completed"]
+            assert _check_outputs(list(rows[:2])) == ["done.txt missing", "checks passed"]
         finally:
             await pool.close()
 
@@ -224,8 +250,9 @@ def test_failing_check_triggers_one_fix_round(
         json.loads(line)
         for line in (tmp_path / "opencode.jsonl").read_text(encoding="utf-8").splitlines()
     ]
-    assert len(invocations) == 2
+    assert len(invocations) == 3
     assert "did not pass the checks" in invocations[1][-1]
+    assert "Return JSON only" in invocations[2][-1]
     create = next(
         call["argv"] for call in tools.calls("gh") if call["argv"][:2] == ["pr", "create"]
     )

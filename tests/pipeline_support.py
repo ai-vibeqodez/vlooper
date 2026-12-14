@@ -1,5 +1,6 @@
 """Local git repositories and a scripted OpenCode binary for pipeline tests."""
 
+import json
 import os
 import subprocess
 import sys
@@ -93,17 +94,28 @@ def write_pipeline_opencode(
     path: Path,
     *,
     log_path: Path,
-    events: list[dict[str, Any]],
+    events: list[dict[str, Any]] | None = None,
+    responses: list[list[dict[str, Any]]] | None = None,
     write_after: int = 0,
+    dirty_calls: tuple[int, ...] = (),
 ) -> Path:
-    """Fake OpenCode that writes done.txt after the Nth invocation."""
+    """Fake OpenCode with scripted events per invocation.
+
+    ``events`` is a single script; ``responses`` scripts consecutive invocations and reuses
+    the last one after that. Invocations after ``write_after`` create done.txt; invocations
+    in ``dirty_calls`` create an untracked file to simulate a reviewer violation.
+    """
+    if responses is None:
+        if events is None:
+            raise ValueError("events or responses is required")
+        responses = [events]
     count_path = log_path.with_suffix(".count")
     source = f"""#!{sys.executable}
 import json
 import sys
 from pathlib import Path
 
-events = {events!r}
+responses = {responses!r}
 # JSON booleans in repr are valid Python constants.
 log_path = Path({str(log_path)!r})
 count_path = Path({str(count_path)!r})
@@ -113,14 +125,38 @@ with log_path.open("a", encoding="utf-8") as handle:
 count = int(count_path.read_text()) if count_path.exists() else 0
 count += 1
 count_path.write_text(str(count))
+if count in {dirty_calls!r}:
+    Path("reviewer_dirt.txt").write_text("dirty\\n", encoding="utf-8")
 if count > {write_after!r}:
     Path("done.txt").write_text("done\\n", encoding="utf-8")
-for event in events:
+for event in responses[min(count - 1, len(responses) - 1)]:
     print(json.dumps(event), flush=True)
 """
     path.write_text(source, encoding="utf-8")
     path.chmod(0o755)
     return path
+
+
+def review_events(
+    verdict: str = "approve",
+    summary: str = "Looks good.",
+    *,
+    blocking: tuple[str, ...] = (),
+    nits: tuple[str, ...] = (),
+) -> list[dict[str, Any]]:
+    answer = json.dumps(
+        {
+            "verdict": verdict,
+            "summary": summary,
+            "blocking": list(blocking),
+            "nits": list(nits),
+        }
+    )
+    return [
+        step_start(),
+        text_event(answer),
+        step_finish(cost=0.05, tokens={"input": 20, "output": 10}),
+    ]
 
 
 BOT = "ai-vibeqodez"
@@ -132,7 +168,9 @@ PR_BRANCH = "vlooper/7-fix"
 PR_URL = "https://github.com/ai-warevo/demo/pull/7\n"
 
 
-def _settings(dsn: str, tmp_path: Path, *, max_steps: int = 60) -> Settings:
+def _settings(
+    dsn: str, tmp_path: Path, *, max_steps: int = 60, max_review_rounds: int = 3
+) -> Settings:
     return Settings(
         db_dsn=dsn,
         gh_token_engineer=SecretStr("engineer-test-token"),
@@ -143,6 +181,7 @@ def _settings(dsn: str, tmp_path: Path, *, max_steps: int = 60) -> Settings:
         check_timeout=10,
         poll_interval=1,
         max_steps=max_steps,
+        max_review_rounds=max_review_rounds,
     )
 
 
@@ -159,6 +198,8 @@ def _rules(*, pr_comment: bool = False) -> list[dict[str, object]]:
         },
         {"args": ["pr", "list"], "stdout": []},
         {"args": ["pr", "create"], "stdout": PR_URL},
+        {"args": ["pr", "review"], "stdout": ""},
+        {"args": ["pr", "ready"], "stdout": ""},
         {"args": ["issue", "comment"], "stdout": ""},
     ]
     if pr_comment:
@@ -189,8 +230,10 @@ def _pipeline(
     settings: Settings,
     tmp_path: Path,
     *,
-    events: list[dict[str, object]],
+    events: list[dict[str, object]] | None = None,
+    responses: list[list[dict[str, object]]] | None = None,
     write_after: int = 0,
+    dirty_calls: tuple[int, ...] = (),
     notify: StatusCallback | None = None,
     binary: Path | None = None,
 ) -> TaskPipeline:
@@ -199,7 +242,9 @@ def _pipeline(
             tmp_path / "opencode",
             log_path=tmp_path / "opencode.jsonl",
             events=events,
+            responses=responses,
             write_after=write_after,
+            dirty_calls=dirty_calls,
         )
     runner = OpenCodeRunner(
         data_dir=settings.data_dir,

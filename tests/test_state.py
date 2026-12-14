@@ -32,6 +32,18 @@ def test_transitions_are_validated_and_idempotent(clean_db: str) -> None:
             assert fixing.fix_rounds == 1
             replay = await transition(pool, task.id, State.FIXING, increment_fix_rounds=True)
             assert replay.fix_rounds == 1
+            await transition(pool, task.id, State.CHECKING)
+            await transition(pool, task.id, State.PUSHING)
+            await transition(pool, task.id, State.PR_OPEN)
+            await transition(pool, task.id, State.REVIEWING)
+            review_fix = await transition(
+                pool, task.id, State.FIXING_REVIEW, increment_review_rounds=True
+            )
+            assert review_fix.review_rounds == 1
+            replay_review = await transition(
+                pool, task.id, State.FIXING_REVIEW, increment_review_rounds=True
+            )
+            assert replay_review.review_rounds == 1
             stopped = await transition(pool, task.id, State.STOPPED, reason="steps")
             assert stopped.last_error == "steps"
             with pytest.raises(TaskNotFound):

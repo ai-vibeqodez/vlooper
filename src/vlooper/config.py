@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     max_tokens: int = Field(default=3_000_000, ge=1)
     max_same_failure: int = Field(default=2, ge=2)
     max_fix_rounds: int = Field(default=3, ge=0)
+    max_review_rounds: int = Field(default=3, ge=0)
     check_timeout: int = Field(default=900, ge=1)
     poll_interval: int = Field(default=60, ge=1)
     http_port: int = Field(default=8090, ge=1, le=65535)

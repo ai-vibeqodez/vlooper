@@ -171,12 +171,12 @@ DoD: on the lab repository, an issue assigned to the bot produces a draft PR wit
 implementer's summary; a failing check triggers exactly one fix round in the test; a
 simulated crash after `IMPLEMENTING` recovers to `STOPPED` with a WIP PR.
 
-Status 2026-12-14: implemented with fake-`gh`/fake-`opencode` tests against real local git
-repositories: issue → draft PR, failing check → one fix round, guard trip → WIP draft PR,
-missing OpenCode → `agent_error`, and crash after `IMPLEMENTING` → `STOPPED` with WIP PR
-and interrupted run rows. The worker now scans, recovers and runs queued tasks under the
-lease; review feedback and Telegram remain later phases. The live lab DoD run is pending
-the owner because the agent has no GitHub tokens.
+Status 2026-12-14: implemented and merged as PR #37. Fake-`gh`/fake-`opencode` tests
+against real local git repositories cover issue → draft PR, failing check → one fix round,
+guard trip → WIP draft PR, missing OpenCode → `agent_error`, and crash after `IMPLEMENTING`
+→ `STOPPED` with WIP PR and interrupted run rows. The worker scans, recovers and runs queued
+tasks under the lease. The live lab DoD run is pending the owner because the agent has no
+GitHub tokens.
 
 ## 6. Phase 5 — Review loop
 
@@ -190,6 +190,15 @@ Goal: the automated reviewer gates the PR.
 DoD: on the lab repository, the reviewer requests changes on a deliberately incomplete
 diff, the fixer addresses them, the second review approves, and the PR becomes ready.
 A malformed reviewer answer is handled by the documented fallback.
+
+Status 2026-12-14: implemented with fake-`gh`/fake-`opencode` tests: reviewer approves →
+ready; request changes → fix → checks → push → second review approves; malformed JSON is
+re-asked once and then falls back to `request_changes` with the raw answer; the review-round
+cap stops the task; a guard trip during review stops it; a reviewer workspace edit is
+discarded and recorded as `reviewer_violation`. The reviewer uses the built-in `plan` agent
+and the escalated model, posts with the reviewer token, and only an approval marks the PR
+ready. Owner feedback (T2), merge polling and Telegram remain later phases. Verified
+locally: `make ci` — 77 passed, 2 skipped. The live lab DoD run is pending the owner.
 
 ## 7. Phase 6 — Telegram
 

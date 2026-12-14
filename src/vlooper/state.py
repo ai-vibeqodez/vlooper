@@ -39,6 +39,7 @@ class StopReason(StrEnum):
     AGENT_FAILED = "agent_failed"
     AGENT_ERROR = "agent_error"
     FIX_ROUNDS = "fix_rounds"
+    REVIEW_ROUNDS = "review_rounds"
     NO_CHANGES = "no_changes"
     REBASE_CONFLICT = "rebase_conflict"
     PUSH_REJECTED = "push_rejected"
@@ -91,6 +92,7 @@ async def transition(
     reason: str | None = None,
     pr_number: int | None = None,
     increment_fix_rounds: bool = False,
+    increment_review_rounds: bool = False,
 ) -> Task:
     """Move a task to a new state in one row-locked transaction.
 
@@ -113,6 +115,7 @@ async def transition(
                 last_error = $3,
                 pr_number = COALESCE($4, pr_number),
                 fix_rounds = fix_rounds + $5,
+                review_rounds = review_rounds + $6,
                 updated_at = now()
             WHERE id = $1
             RETURNING *
@@ -122,6 +125,7 @@ async def transition(
             reason if target in _STOP_STATES else None,
             pr_number,
             1 if increment_fix_rounds else 0,
+            1 if increment_review_rounds else 0,
         )
         assert updated is not None
         return task_from_row(updated)
