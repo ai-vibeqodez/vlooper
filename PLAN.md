@@ -30,6 +30,8 @@ src/vlooper/
     pr.py              # draft PR, ready, comments, reviews, merge polling
   agent/
     opencode.py        # subprocess + NDJSON parser + abort
+    process.py         # child process group, stderr tail, SIGTERM→SIGKILL
+    transcript.py      # streaming zstd NDJSON transcript
     prompts.py         # implement / fix / review templates
     guard.py           # loop and progress detectors
   pipeline/
@@ -118,11 +120,11 @@ DoD: against the lab repository, a scripted call creates a fork (if missing), a 
 and a draft PR from `ai-vibeqodez` into `ai-warevo`; a second call reuses the PR; the
 reviewer token posts a review. Token absence/push denial is tested as a failure path.
 
-Status 2026-12-14: implemented. Fake-`gh`/fake-`git` tests cover the wrapper, scanner
-T1–T4, fork/PR operations and failure paths; the engineer-side live smoke created the fork,
-pushed a branch and a draft PR on `vlooper-test-lab` and reused the PR on a second call.
-The live reviewer-token review is pending the owner running `tests/test_github_live.py`
-with `GH_TOKEN_REVIEWER`. Awaiting review and merge.
+Status 2026-12-14: implemented and merged as PR #35. Fake-`gh`/fake-`git` tests cover the
+wrapper, scanner T1–T4, fork/PR operations and failure paths; the engineer-side live smoke
+created the fork, pushed a branch and a draft PR on `vlooper-test-lab` and reused the PR on
+a second call. The live reviewer-token review is still pending the owner running
+`tests/test_github_live.py` with `GH_TOKEN_REVIEWER`.
 
 ## 4. Phase 3 — OpenCode runner
 
@@ -139,6 +141,15 @@ DoD: a fake `opencode` script that emits a scripted NDJSON stream drives a run t
 completion, to an abort, and to a guard trip; cost/token totals match the stream; the
 transcript is on disk; no GitHub/TG token is visible in the child environment (assert in
 a test).
+
+Status 2026-12-14: implemented. The runner builds the pinned V2 command, filters the child
+environment, streams the redacted `.ndjson.zst` transcript, sums cost/tokens, and aborts
+the process group with SIGTERM then SIGKILL. Guards cover wall clock, steps, file
+progress, repeated tool input, tokens and repeated failures; prompts wrap issue, repo,
+diff and failure text. Fake-`opencode` tests cover completion, provider error, guard
+trips, external cancel, SIGKILL escalation and filtered credentials. Verified locally:
+`make ci` (50 passed, 2 skipped), Docker image rebuild, and `/health` + `/metrics` HTTP
+200. Awaiting review and merge.
 
 ## 5. Phase 4 — Task pipeline
 

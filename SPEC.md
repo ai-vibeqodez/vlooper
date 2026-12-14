@@ -430,8 +430,9 @@ either, and a bot holding GitHub credentials.
 * **Container boundary**: non-root uid 10001, read-only root with `/data` volume,
   `cap_drop: ALL`, `no-new-privileges`, memory and pid limits, no Docker socket.
 * **Credential separation**: OpenCode receives only `DEEPSEEK_API_KEY` (its provider
-  needs it), `PATH`, `HOME`, `LANG`, and OpenCode variables. GitHub, Telegram and
-  PostgreSQL (`DB_DSN`) credentials are never in its environment.
+  needs it), `PATH`, `HOME`, `LANG`, OpenCode variables, and proxy/TLS transport
+  variables (`HTTP(S)_PROXY`, `NO_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`).
+  GitHub, Telegram and PostgreSQL (`DB_DSN`) credentials are never in its environment.
 * **Write isolation**: the upstream token cannot write contents, so the agent cannot push
   to `ai-warevo` even if it steals the environment of the orchestrator's API calls.
 * **Egress allowlist**: before the month-long run, the worker may reach only
@@ -489,7 +490,9 @@ ORG=ai-warevo, BOT_LOGIN=ai-vibeqodez, REVIEWER_LOGIN=senior-architect
 DATA_DIR=/data, WORKSPACE_DIR=/data/workspaces
 TZ=Asia/Krasnoyarsk, HTTP_PORT=8090, LOG_LEVEL=INFO
 MODEL_DEFAULT=deepseek/deepseek-flash#high, MODEL_ESCALATED=deepseek/deepseek-v4-pro#high
-MAX_MINUTES=90, MAX_FIX_ROUNDS=3, MAX_REVIEW_ROUNDS=3, MAX_TOKENS=3000000
+MAX_MINUTES=90, MAX_STEPS=60, MAX_MINUTES_WITHOUT_PROGRESS=20, MAX_STEPS_WITHOUT_PROGRESS=25,
+MAX_REPEATED_TOOL_INPUT=3, MAX_SAME_FAILURE=2,
+MAX_FIX_ROUNDS=3, MAX_REVIEW_ROUNDS=3, MAX_TOKENS=3000000
 CHECK_TIMEOUT=900, POLL_INTERVAL=60, DIGEST_TIMES=09:00,21:00
 ```
 

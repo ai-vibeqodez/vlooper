@@ -3,17 +3,29 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from vlooper.agent.guard import GuardLimits
 from vlooper.config import ReposConfig, load_repos, load_settings
 
 _ENV_NAMES = (
     "DB_DSN",
     "GH_TOKEN_ENGINEER",
     "GH_TOKEN_REVIEWER",
+    "DEEPSEEK_API_KEY",
     "ORG",
     "OWNER_LOGIN",
     "BOT_LOGIN",
     "REVIEWER_LOGIN",
     "REPOS_PATH",
+    "DATA_DIR",
+    "MODEL_DEFAULT",
+    "MODEL_ESCALATED",
+    "MAX_MINUTES",
+    "MAX_STEPS",
+    "MAX_MINUTES_WITHOUT_PROGRESS",
+    "MAX_STEPS_WITHOUT_PROGRESS",
+    "MAX_REPEATED_TOOL_INPUT",
+    "MAX_TOKENS",
+    "MAX_SAME_FAILURE",
 )
 
 
@@ -27,6 +39,7 @@ def _set_required(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DB_DSN", "postgresql://u:p@localhost:5432/vlooper_db")
     monkeypatch.setenv("GH_TOKEN_ENGINEER", "engineer-test-token")
     monkeypatch.setenv("GH_TOKEN_REVIEWER", "reviewer-test-token")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-test-key")
 
 
 def test_missing_db_dsn_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -50,14 +63,33 @@ def test_missing_github_token_fails(monkeypatch: pytest.MonkeyPatch) -> None:
         load_settings()
 
 
+def test_missing_deepseek_key_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required(monkeypatch)
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    with pytest.raises(ValidationError):
+        load_settings()
+
+
 def test_defaults_and_whitelist(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_required(monkeypatch)
     settings = load_settings()
     assert settings.http_port == 8090
     assert settings.log_level == "INFO"
     assert settings.org == "ai-warevo"
+    assert settings.data_dir == Path("/data")
+    assert settings.model_default == "deepseek/deepseek-flash#high"
+    assert settings.model_escalated == "deepseek/deepseek-v4-pro#high"
+    assert settings.max_minutes == 90
+    assert settings.max_steps == 60
+    assert settings.max_minutes_without_progress == 20
+    assert settings.max_steps_without_progress == 25
+    assert settings.max_repeated_tool_input == 3
+    assert settings.max_tokens == 3_000_000
+    assert settings.max_same_failure == 2
+    assert GuardLimits.from_settings(settings) == GuardLimits()
     assert settings.author_whitelist == {"loktionov129", "ai-vibeqodez", "senior-architect"}
     assert "engineer-test-token" not in repr(settings)
+    assert "deepseek-test-key" not in repr(settings)
 
 
 def test_repos_config_loaded(tmp_path: Path) -> None:

@@ -27,6 +27,7 @@ services:
       DB_DSN: postgresql://vlooper:vlooper@postgres:5432/vlooper_db
       GH_TOKEN_ENGINEER: ${GH_TOKEN_ENGINEER:-local-dev-not-a-token}
       GH_TOKEN_REVIEWER: ${GH_TOKEN_REVIEWER:-local-dev-not-a-token}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-local-dev-not-a-key}
       HTTP_PORT: "8090"
       LOG_LEVEL: INFO
     ports:
