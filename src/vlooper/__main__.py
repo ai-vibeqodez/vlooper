@@ -15,8 +15,10 @@ from vlooper.github.client import Gh
 from vlooper.github.scanner import Scanner
 from vlooper.http import create_app
 from vlooper.logging import configure_logging
-from vlooper.pipeline.task import TaskPipeline
+from vlooper.pipeline.task import StatusCallback, TaskPipeline
 from vlooper.state import task_lease
+from vlooper.telegram.bot import TelegramApp
+from vlooper.telegram.control import Control
 
 log = logging.getLogger("vlooper")
 
@@ -31,6 +33,9 @@ async def _worker_loop(
     repos: ReposConfig,
     pool: asyncpg.Pool,
     gh: Gh,
+    scanner: Scanner,
+    control: Control,
+    notify: StatusCallback,
     stop: asyncio.Event,
 ) -> None:
     workflow = TaskPipeline(
@@ -39,13 +44,7 @@ async def _worker_loop(
         repos=repos,
         gh=gh,
         runner=OpenCodeRunner(data_dir=settings.data_dir, api_key=settings.deepseek_api_key),
-    )
-    scanner = Scanner(
-        pool,
-        gh,
-        repos,
-        whitelist=settings.author_whitelist,
-        bot_login=settings.bot_login,
+        notify=notify,
     )
     try:
         recovered = await workflow.recover()
@@ -56,7 +55,7 @@ async def _worker_loop(
     while not stop.is_set():
         try:
             await scanner.scan()
-            task = await next_new_task(pool)
+            task = None if control.paused else await next_new_task(pool)
         except Exception:
             log.exception("github scan failed")
             await _wait(stop, settings.poll_interval)
@@ -68,10 +67,15 @@ async def _worker_loop(
             if not held:
                 await _wait(stop, settings.poll_interval)
                 continue
+            cancel = control.begin(task.id)
+            if stop.is_set():
+                cancel.set()
             try:
-                await workflow.run(task.id, cancel=stop)
+                await workflow.run(task.id, cancel=cancel)
             except Exception:
                 log.exception("task failed outside the pipeline", extra={"task_id": task.id})
+            finally:
+                control.end(task.id)
 
 
 async def _serve(settings: Settings, repos: ReposConfig) -> None:
@@ -87,17 +91,51 @@ async def _serve(settings: Settings, repos: ReposConfig) -> None:
             settings.gh_token_engineer.get_secret_value(),
             settings.gh_token_reviewer.get_secret_value(),
         )
+        scanner = Scanner(
+            pool,
+            gh,
+            repos,
+            whitelist=settings.author_whitelist,
+            bot_login=settings.bot_login,
+        )
+        control = Control()
+        telegram = TelegramApp(
+            settings=settings,
+            pool=pool,
+            gh=gh,
+            scanner=scanner,
+            control=control,
+        )
         runner = web.AppRunner(create_app(pool))
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", settings.http_port).start()
         log.info("vlooper started", extra={"port": settings.http_port, "migrations": applied})
-        worker = asyncio.create_task(_worker_loop(settings, repos, pool, gh, stop), name="worker")
+        await telegram.start()
+        worker = asyncio.create_task(
+            _worker_loop(
+                settings,
+                repos,
+                pool,
+                gh,
+                scanner,
+                control,
+                telegram.notifier.notify_task,
+                stop,
+            ),
+            name="worker",
+        )
         try:
             await stop.wait()
         finally:
             stop.set()
-            await worker
-            await runner.cleanup()
+            control.stop_current()
+            try:
+                await worker
+            finally:
+                try:
+                    await telegram.close()
+                finally:
+                    await runner.cleanup()
     finally:
         await pool.close()
 

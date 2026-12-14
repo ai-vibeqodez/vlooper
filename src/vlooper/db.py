@@ -132,6 +132,11 @@ async def kv_set(pool: asyncpg.Pool, key: str, value: Any) -> None:
     )
 
 
+async def kv_pop(pool: asyncpg.Pool, key: str) -> Any | None:
+    value = await pool.fetchval("DELETE FROM kv WHERE key = $1 RETURNING value", key)
+    return None if value is None else json.loads(value)
+
+
 async def get_task(pool: asyncpg.Pool, task_id: int) -> Task | None:
     row = await pool.fetchrow("SELECT * FROM tasks WHERE id = $1", task_id)
     return task_from_row(row) if row is not None else None

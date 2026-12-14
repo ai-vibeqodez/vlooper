@@ -11,6 +11,11 @@ _ENV_NAMES = (
     "GH_TOKEN_ENGINEER",
     "GH_TOKEN_REVIEWER",
     "DEEPSEEK_API_KEY",
+    "TG_BOT_TOKEN",
+    "TG_ALLOWED_USER_IDS",
+    "TG_CHAT_ID",
+    "TZ",
+    "DIGEST_TIMES",
     "ORG",
     "OWNER_LOGIN",
     "BOT_LOGIN",
@@ -45,6 +50,9 @@ def _set_required(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GH_TOKEN_ENGINEER", "engineer-test-token")
     monkeypatch.setenv("GH_TOKEN_REVIEWER", "reviewer-test-token")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-test-key")
+    monkeypatch.setenv("TG_BOT_TOKEN", "telegram-test-token")
+    monkeypatch.setenv("TG_ALLOWED_USER_IDS", "123,456")
+    monkeypatch.setenv("TG_CHAT_ID", "123")
 
 
 def test_missing_db_dsn_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,6 +103,13 @@ def test_defaults_and_whitelist(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.max_review_rounds == 3
     assert settings.check_timeout == 900
     assert settings.poll_interval == 60
+    assert settings.allowed_telegram_ids == {123, 456}
+    assert settings.tg_chat_id == 123
+    assert settings.tz == "Asia/Krasnoyarsk"
+    assert [item.strftime("%H:%M") for item in settings.digest_time_objects] == [
+        "09:00",
+        "21:00",
+    ]
     assert settings.workspace_dir == Path("/data/workspaces")
     assert GuardLimits.from_settings(settings) == GuardLimits()
     assert settings.author_whitelist == {"loktionov129", "ai-vibeqodez", "senior-architect"}
@@ -116,3 +131,30 @@ def test_repos_config_loaded(tmp_path: Path) -> None:
     assert repos.overrides["demo"].default_branch == "main"
     with pytest.raises(ValueError, match="does not match"):
         load_repos(path, expected_org="other-org")
+
+
+@pytest.mark.parametrize("name", ["TG_BOT_TOKEN", "TG_ALLOWED_USER_IDS", "TG_CHAT_ID"])
+def test_missing_telegram_setting_fails(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    _set_required(monkeypatch)
+    monkeypatch.delenv(name)
+    with pytest.raises(ValidationError):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("TG_BOT_TOKEN", ""),
+        ("TG_ALLOWED_USER_IDS", ""),
+        ("TG_ALLOWED_USER_IDS", "owner"),
+        ("TZ", "Nowhere/Nothing"),
+        ("DIGEST_TIMES", "25:00"),
+    ],
+)
+def test_invalid_telegram_settings_fail(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    _set_required(monkeypatch)
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError):
+        load_settings()

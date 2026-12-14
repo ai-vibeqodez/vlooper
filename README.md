@@ -40,8 +40,17 @@ the escalated model, one malformed JSON answer is re-asked, and the verdict is p
 real GitHub review with the reviewer token. Requested changes go back through the
 implementer session, local checks, a new push and a fresh review; the PR becomes ready only
 on approval, bounded by `MAX_REVIEW_ROUNDS`, and a reviewer that edits the workspace has its
-changes discarded and recorded. Owner review feedback (T2), merge polling and Telegram
-remain later phases.
+changes discarded and recorded. Owner review feedback (T2) and merge polling remain later
+phases.
+
+Phase 6 adds the Telegram control surface: aiogram long polling with a deny-all middleware
+for the owner's private chat, the `/new` repository picker with issue creation and task
+queueing, one throttled status card per task with stop/retry/open-PR buttons, `/logs`
+tails, `/cost`, `/queue`, `/pause` and `/resume`, `/hint`, `/retry`, `/digest` and the rest
+of the SPEC command set. Digests are scheduled at `DIGEST_TIMES` in the configured `TZ`,
+stopped/failed/crash alerts are sent, and owner hints are stored in `kv` and injected into
+the next implement/fix prompt. The auth/billing/disk alert triggers, T2 owner feedback,
+merge polling and T4 blocked-answer handling remain later phases.
 
 ## Development
 
@@ -61,10 +70,11 @@ make down
 override it. The test refuses to run against a database whose name does not end in `_test`.
 
 Configuration comes from the environment; missing required values fail at startup. The
-current code consumes `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER` and
-`DEEPSEEK_API_KEY` (all required), plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login
-names, `REPOS_PATH`, `DATA_DIR`, `WORKSPACE_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED`,
-`MAX_FIX_ROUNDS`, `MAX_REVIEW_ROUNDS`, `CHECK_TIMEOUT`, `POLL_INTERVAL` and the loop
+current code consumes `DB_DSN`, `GH_TOKEN_ENGINEER`, `GH_TOKEN_REVIEWER`,
+`DEEPSEEK_API_KEY`, `TG_BOT_TOKEN`, `TG_ALLOWED_USER_IDS` and `TG_CHAT_ID` (all required),
+plus `HTTP_PORT`, `LOG_LEVEL`, `ORG`, the three login names, `REPOS_PATH`, `DATA_DIR`,
+`WORKSPACE_DIR`, `MODEL_DEFAULT`, `MODEL_ESCALATED`, `MAX_FIX_ROUNDS`,
+`MAX_REVIEW_ROUNDS`, `CHECK_TIMEOUT`, `POLL_INTERVAL`, `TZ`, `DIGEST_TIMES` and the loop
 limits.
 The complete environment of the final release is listed in [.env.example](.env.example);
 each phase adds the fields it needs.

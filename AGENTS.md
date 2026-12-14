@@ -9,9 +9,11 @@ disagree, the spec wins.
 * Build only what the current phase of `PLAN.md` requires. Nothing from a later phase is
   implemented early; add configuration fields only when the phase consumes them.
 * One phase = one reviewable change set. Never leave `main` unbuildable.
-* `main` is changed only by a human-approved merge of a PR from the `ai-vibeqodez` fork.
-  The owner is the only actor allowed to merge; vLooper never merges.
-* Record deviations from the spec in the PR description, not silently in code.
+* Development changes are committed locally on `main`; the owner reviews and pushes.
+  Agents do not push or open pull requests for vLooper changes. The `ai-vibeqodez` fork
+  and PR flow in §5 applies to the bot's work on target repositories.
+* Record deviations from the spec in the commit message or the phase status, not silently
+  in code.
 
 ## 2. Layout and boundaries
 
@@ -22,7 +24,8 @@ disagree, the spec wins.
   `SPEC.md` §6 and [docs/OPENCODE-SPIKE.md](docs/OPENCODE-SPIKE.md).
 * `github/client.py` is the only module that runs `gh`. `github/fork.py` owns the
   fork/clone/fetch/rebase/push git plumbing and `pipeline/workspace.py` owns branch, diff
-  and commit operations. The agent never commits, pushes, or opens PRs.
+  and commit operations. The OpenCode implementer never commits, pushes, or opens PRs;
+  the orchestrator does.
 * Source files stay under 300 lines. Split by responsibility before crossing the limit.
 * No second orchestration layer, no ORM, no second database. PostgreSQL only, plain SQL
   migrations applied at startup.
@@ -60,6 +63,9 @@ do not solve the problem.
   stack proxy.
 
 ## 5. GitHub and delivery rules
+
+These rules cover vLooper's work on target repositories; development of this repository
+itself follows §1.
 
 * The implementer (`ai-vibeqodez`) has no write access to `ai-warevo`. Work happens on a
   branch in the fork and reaches upstream only as a PR from the fork.

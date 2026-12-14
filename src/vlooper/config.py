@@ -1,7 +1,9 @@
 """Process configuration. Values come from the environment; missing required ones fail fast."""
 
+from datetime import time
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 from pydantic import BaseModel, Field, SecretStr, field_validator
@@ -17,6 +19,9 @@ class Settings(BaseSettings):
     gh_token_engineer: SecretStr
     gh_token_reviewer: SecretStr
     deepseek_api_key: SecretStr
+    tg_bot_token: SecretStr
+    tg_allowed_user_ids: str
+    tg_chat_id: int
     org: str = "ai-warevo"
     owner_login: str = "loktionov129"
     bot_login: str = "ai-vibeqodez"
@@ -37,6 +42,8 @@ class Settings(BaseSettings):
     max_review_rounds: int = Field(default=3, ge=0)
     check_timeout: int = Field(default=900, ge=1)
     poll_interval: int = Field(default=60, ge=1)
+    tz: str = "Asia/Krasnoyarsk"
+    digest_times: str = "09:00,21:00"
     http_port: int = Field(default=8090, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
@@ -61,9 +68,63 @@ class Settings(BaseSettings):
             raise ValueError("DEEPSEEK_API_KEY must not be empty")
         return value
 
+    @field_validator("tg_bot_token")
+    @classmethod
+    def _check_tg_token(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("TG_BOT_TOKEN must not be empty")
+        return value
+
+    @field_validator("tg_allowed_user_ids")
+    @classmethod
+    def _check_allowed_ids(cls, value: str) -> str:
+        parts = [part.strip() for part in value.split(",") if part.strip()]
+        if not parts:
+            raise ValueError("TG_ALLOWED_USER_IDS must contain at least one user id")
+        try:
+            ids = [int(part) for part in parts]
+        except ValueError as exc:
+            raise ValueError("TG_ALLOWED_USER_IDS must be comma-separated integers") from exc
+        if any(user_id <= 0 for user_id in ids):
+            raise ValueError("Telegram user ids must be positive")
+        return value
+
+    @field_validator("tz")
+    @classmethod
+    def _check_tz(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("TZ must be a known IANA time zone") from exc
+        return value
+
+    @field_validator("digest_times")
+    @classmethod
+    def _check_digest_times(cls, value: str) -> str:
+        _parse_digest_times(value)
+        return value
+
     @property
     def author_whitelist(self) -> frozenset[str]:
         return frozenset({self.owner_login, self.bot_login, self.reviewer_login})
+
+    @property
+    def allowed_telegram_ids(self) -> frozenset[int]:
+        return frozenset(int(part) for part in self.tg_allowed_user_ids.split(",") if part.strip())
+
+    @property
+    def digest_time_objects(self) -> tuple[time, ...]:
+        return _parse_digest_times(self.digest_times)
+
+
+def _parse_digest_times(value: str) -> tuple[time, ...]:
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+    if not parts:
+        raise ValueError("DIGEST_TIMES must contain at least one HH:MM value")
+    try:
+        return tuple(time.fromisoformat(part) for part in parts)
+    except ValueError as exc:
+        raise ValueError("DIGEST_TIMES must be comma-separated HH:MM values") from exc
 
 
 class RepoOverride(BaseModel):

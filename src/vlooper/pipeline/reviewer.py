@@ -198,7 +198,11 @@ class Reviewer:
             task = await pipeline._transition(
                 task, State.FIXING_REVIEW, increment_review_rounds=True
             )
-            prompt = review_fix_prompt(review_body=verdict.body, previous_summary=summary)
+            prompt = review_fix_prompt(
+                review_body=verdict.body,
+                previous_summary=summary,
+                hints=await self._executor.take_hints(task.id),
+            )
             task, result, run_id = await self._executor.agent_run(
                 task, prepared, role="fix", prompt=prompt, guard=guard, cancel=cancel
             )

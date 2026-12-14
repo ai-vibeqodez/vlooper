@@ -28,6 +28,10 @@ services:
       GH_TOKEN_ENGINEER: ${GH_TOKEN_ENGINEER:-local-dev-not-a-token}
       GH_TOKEN_REVIEWER: ${GH_TOKEN_REVIEWER:-local-dev-not-a-token}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-local-dev-not-a-key}
+      TG_BOT_TOKEN: ${TG_BOT_TOKEN:-123456789:local-dev-not-a-token}
+      TG_ALLOWED_USER_IDS: ${TG_ALLOWED_USER_IDS:-1}
+      TG_CHAT_ID: ${TG_CHAT_ID:-1}
+      TZ: ${TZ:-Asia/Krasnoyarsk}
       HTTP_PORT: "8090"
       LOG_LEVEL: INFO
     ports:

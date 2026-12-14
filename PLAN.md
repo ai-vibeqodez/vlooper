@@ -44,8 +44,10 @@ src/vlooper/
     reviewer.py        # reviewer run + verdict validation + review post
   telegram/
     bot.py             # aiogram app, auth middleware, dispatch
-    commands.py        # command handlers
+    commands.py        # command handlers, /new flow
     notify.py          # status card, digests, alerts
+    control.py         # pause switch and current-task cancel handle
+    views.py           # status, queue, cost, logs and digest text
   http.py              # /health, /metrics
   logging.py           # JSON logs, token redaction
   util.py              # small shared helpers only
@@ -197,8 +199,8 @@ re-asked once and then falls back to `request_changes` with the raw answer; the 
 cap stops the task; a guard trip during review stops it; a reviewer workspace edit is
 discarded and recorded as `reviewer_violation`. The reviewer uses the built-in `plan` agent
 and the escalated model, posts with the reviewer token, and only an approval marks the PR
-ready. Owner feedback (T2), merge polling and Telegram remain later phases. Verified
-locally: `make ci` — 77 passed, 2 skipped. The live lab DoD run is pending the owner.
+ready. Owner feedback (T2) and merge polling remain later phases. Verified locally:
+`make ci` — 77 passed, 2 skipped. The live lab DoD run is pending the owner.
 
 ## 7. Phase 6 — Telegram
 
@@ -214,6 +216,15 @@ Goal: the owner can run and steer everything from a phone.
 DoD: from Telegram, a new task is created, tracked, stopped, and retried; a message from
 a non-whitelisted id produces no reply and no task; digests arrive on schedule in a
 container with `TZ` set.
+
+Status 2026-12-14: implemented with fake `gh` and fake aiogram-boundary tests. Covered:
+deny-all middleware for other users and chats; `/new` repository picker, assigned issue
+creation and task queueing; `/status`, `/logs`, `/stop`, `/retry`, `/hint`, `/pause`,
+`/resume`; status card reuse with 5 s throttling and stop/retry/open-PR buttons; stopped
+alerts; hint injection into the next agent prompt; TZ-aware digest scheduling and digest
+content. The auth/billing/disk alert triggers belong to the Phase 7 error and disk work;
+owner feedback (T2), merge polling and T4 remain later phases. Verified locally:
+`make ci` — 97 passed, 2 skipped. The live Telegram DoD run is pending the owner.
 
 ## 8. Phase 7 — Hardening
 

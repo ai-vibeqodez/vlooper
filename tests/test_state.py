@@ -8,6 +8,7 @@ from vlooper.state import (
     LEASE_KEY,
     InvalidTransition,
     TaskNotFound,
+    requeue,
     task_lease,
     transition,
 )
@@ -69,6 +70,35 @@ def test_single_task_lease_and_heartbeat(clean_db: str) -> None:
             assert await kv_get(pool, LEASE_KEY) is None
             async with task_lease(pool, 2, heartbeat_seconds=0.01) as third:
                 assert third is True
+        finally:
+            await pool.close()
+
+    asyncio.run(scenario())
+
+
+def test_requeue_only_retries_stopped_failed_or_cancelled(clean_db: str) -> None:
+    async def scenario() -> None:
+        pool = await create_pool(clean_db)
+        try:
+            task = await insert_task(pool, repo="demo", kind="issue", number=1, state=State.STOPPED)
+            assert task is not None
+            await pool.execute(
+                """
+                UPDATE tasks
+                SET fix_rounds = 2, review_rounds = 1, last_error = 'steps'
+                WHERE id = $1
+                """,
+                task.id,
+            )
+            requeued = await requeue(pool, task.id)
+            assert requeued.state is State.NEW
+            assert requeued.fix_rounds == 0
+            assert requeued.review_rounds == 0
+            assert requeued.last_error is None
+            with pytest.raises(InvalidTransition, match="NEW -> NEW"):
+                await requeue(pool, task.id)
+            with pytest.raises(TaskNotFound):
+                await requeue(pool, task.id + 100)
         finally:
             await pool.close()
 

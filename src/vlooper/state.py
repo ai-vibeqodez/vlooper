@@ -73,6 +73,8 @@ _ALLOWED: dict[State, frozenset[State]] = {
     State.BLOCKED: frozenset({State.PREPARING, State.IMPLEMENTING}),
 }
 
+_RETRYABLE_STATES = frozenset({State.STOPPED, State.FAILED, State.CANCELLED})
+
 _STOP_STATES = frozenset(
     {
         State.STOPPED,
@@ -126,6 +128,29 @@ async def transition(
             pr_number,
             1 if increment_fix_rounds else 0,
             1 if increment_review_rounds else 0,
+        )
+        assert updated is not None
+        return task_from_row(updated)
+
+
+async def requeue(pool: asyncpg.Pool, task_id: int) -> Task:
+    """Explicit owner retry: only stopped/failed/cancelled tasks go back to NEW."""
+    async with pool.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("SELECT * FROM tasks WHERE id = $1 FOR UPDATE", task_id)
+        if row is None:
+            raise TaskNotFound(f"task {task_id} not found")
+        current = State(row["state"])
+        if current not in _RETRYABLE_STATES:
+            raise InvalidTransition(f"{current.value} -> NEW")
+        updated = await conn.fetchrow(
+            """
+            UPDATE tasks
+            SET state = 'NEW', last_error = NULL, fix_rounds = 0, review_rounds = 0,
+                updated_at = now()
+            WHERE id = $1
+            RETURNING *
+            """,
+            task_id,
         )
         assert updated is not None
         return task_from_row(updated)

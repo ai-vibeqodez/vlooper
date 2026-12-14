@@ -62,7 +62,7 @@ class Scanner:
             for task in await tasks_with_pr(self._pool)
             if task.pr_number is not None
         }
-        for repo in await self._list_repos():
+        for repo in await self.list_repos():
             triggers.extend(await self._scan_issues(repo))
             prs = await self._api_all(f"repos/{self._repos.org}/{repo}/pulls", {"state": "open"})
             triggers.extend(await self._scan_pr_work(repo, prs, tasks_by_pr))
@@ -77,7 +77,7 @@ class Scanner:
         if trigger.comment_id is not None:
             await mark_comments_seen(self._pool, trigger.task_id, [trigger.comment_id])
 
-    async def _list_repos(self) -> list[str]:
+    async def list_repos(self) -> list[str]:
         data = await self._gh.run_json(
             ["repo", "list", self._repos.org, "--limit", "200", "--json", "name,isArchived"]
         )

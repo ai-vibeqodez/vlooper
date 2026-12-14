@@ -80,7 +80,7 @@ def test_review_changes_then_fix_then_approve(
     ]
     assert len(invocations) == 4
     assert "Add the missing regression test." in invocations[2][-1]
-    assert "review-fix v1" in invocations[2][-1]
+    assert "review-fix v2" in invocations[2][-1]
     ahead = run_git(
         ["rev-list", "--count", "upstream/main..HEAD"],
         settings.workspace_dir / "demo--issue1",
