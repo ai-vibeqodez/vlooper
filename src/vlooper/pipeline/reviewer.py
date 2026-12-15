@@ -14,7 +14,7 @@ import asyncpg
 from vlooper.agent.guard import LoopGuard
 from vlooper.agent.prompts import review_fix_prompt, review_prompt, review_retry_prompt
 from vlooper.config import Settings
-from vlooper.db import mark_comments_seen, pop_hints
+from vlooper.db import archive_hints, hint_history, mark_comments_seen, pop_hints
 from vlooper.failures import run_stop_reason
 from vlooper.github.client import Gh, GhError
 from vlooper.github.pr import (
@@ -86,6 +86,7 @@ class Reviewer:
             issue_body=prepared.details.body,
             diff=patch,
             check_summary=describe_checks(check),
+            hints=await hint_history(self._pool, task.id),
         )
         session = f"ses_{secrets.token_hex(12)}"
         result, run_id = await self._executor.review_run(
@@ -148,6 +149,7 @@ class Reviewer:
     ) -> Task:
         if task.pr_number is None:
             raise GhError("cannot handle feedback for a task without a pull request number")
+        await archive_hints(self._pool, task.id, [trigger.body or "" for trigger in triggers])
         await mark_draft(self._gh, task.repo, self._settings.org, task.pr_number)
         task, summary, check = await self._fix_and_push(
             pipeline,

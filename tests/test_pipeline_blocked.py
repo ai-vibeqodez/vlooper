@@ -96,6 +96,8 @@ def test_blocked_implementer_waits_for_t4_answer(
     assert "Prompt template: implement v4" in invocations[0][-1]
     assert "VLOOPER_BLOCKED: <question>" in invocations[0][-1]
     assert "Keep the old API and the tests." in invocations[1][-1]
+    assert "Keep the old API and the tests." in invocations[2][-1]
+    assert "authoritative for any question the issue left open" in invocations[2][-1]
     comments = [
         call["argv"][call["argv"].index("--body") + 1]
         for call in tools.calls("gh")

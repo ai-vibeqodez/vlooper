@@ -105,6 +105,8 @@ def test_owner_feedback_runs_fix_then_review(
     ]
     assert "Please rename x." in invocations[0][-1]
     assert "review-fix v2" in invocations[0][-1]
+    assert "Please rename x." in invocations[1][-1]
+    assert "authoritative for any question the issue left open" in invocations[1][-1]
     ready_calls = [
         call["argv"] for call in tools.calls("gh") if call["argv"][:2] == ["pr", "ready"]
     ]

@@ -321,7 +321,10 @@ if the session already contains it; `-s` keeps the context.
 
 ### 7.3 Review
 
-Inputs: issue, full diff against the base branch, local check summary. Output **only**:
+Inputs: issue, full diff against the base branch, local check summary, and owner guidance
+recorded for the task (hints, blocked answers, and PR feedback). Owner guidance is
+authoritative where the issue leaves a question open; later guidance supersedes earlier.
+Output **only**:
 
 ```json
 {"verdict":"approve"|"request_changes","summary":"...","blocking":["..."],"nits":["..."]}

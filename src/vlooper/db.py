@@ -149,11 +149,36 @@ async def kv_pop(pool: asyncpg.Pool, key: str) -> Any | None:
     return None if value is None else json.loads(value)
 
 
-async def pop_hints(pool: asyncpg.Pool, task_id: int) -> list[str]:
-    value = await kv_pop(pool, f"hint:{task_id}")
+def _hint_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+
+
+async def archive_hints(pool: asyncpg.Pool, task_id: int, hints: Iterable[str]) -> None:
+    items = [hint.strip() for hint in hints if hint.strip()]
+    if not items:
+        return
+    await pool.execute(
+        """
+        INSERT INTO kv (key, value) VALUES ($1, $2::jsonb)
+        ON CONFLICT (key) DO UPDATE
+        SET value = kv.value || EXCLUDED.value, updated_at = now()
+        """,
+        f"hint_history:{task_id}",
+        json.dumps(items),
+    )
+
+
+async def pop_hints(pool: asyncpg.Pool, task_id: int) -> list[str]:
+    hints = _hint_list(await kv_pop(pool, f"hint:{task_id}"))
+    await archive_hints(pool, task_id, hints)
+    return hints
+
+
+async def hint_history(pool: asyncpg.Pool, task_id: int) -> list[str]:
+    """Owner guidance already consumed by implementer/fixer prompts for this task."""
+    return _hint_list(await kv_get(pool, f"hint_history:{task_id}"))
 
 
 async def get_task(pool: asyncpg.Pool, task_id: int) -> Task | None:

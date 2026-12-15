@@ -50,3 +50,4 @@ def test_owner_hint_reaches_the_next_agent_prompt(
         for line in (tmp_path / "opencode.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     assert "Prefer the streaming parser." in invocations[0][-1]
+    assert "Prefer the streaming parser." in invocations[1][-1]
