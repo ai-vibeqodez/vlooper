@@ -120,6 +120,14 @@ def test_digest_lists_queue_waiting_and_spend(tmp_path: Path, clean_db: str) -> 
                 state=State.DONE,
             )
             assert finished is not None
+            blocked = await insert_task(
+                pool,
+                repo="demo",
+                kind="issue",
+                number=4,
+                state=State.BLOCKED,
+            )
+            assert blocked is not None
             run_id = await start_run(
                 pool,
                 finished.id,
@@ -144,6 +152,7 @@ def test_digest_lists_queue_waiting_and_spend(tmp_path: Path, clean_db: str) -> 
 
     digest = asyncio.run(scenario())
     assert "Queue: 1" in digest
+    assert "blocked: 1" in digest
     assert "Ready to merge: 1" in digest
     assert "pull/7" in digest
     assert "DONE 1" in digest

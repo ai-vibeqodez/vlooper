@@ -446,8 +446,9 @@ Commands:
 | `/digest` | send the digest now |
 | `/help` | command list |
 
-Digest at 09:00 and 21:00 in `TZ` (default `Asia/Krasnoyarsk`): morning queue and
-what awaits the owner; evening done/failed, PRs ready to merge, spend, disk.
+Digest at 09:00 and 21:00 in `TZ` (default `Asia/Krasnoyarsk`): morning queue, blocked
+tasks awaiting an answer, and what awaits the owner; evening done/failed, PRs ready to
+merge, spend, disk.
 
 ## 14. Security
 

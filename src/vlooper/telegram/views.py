@@ -179,6 +179,9 @@ async def digest_text(pool: asyncpg.Pool, settings: Settings) -> str:
     )
     queued = [row for row in rows if row["state"] == State.NEW.value]
     waiting = [row for row in rows if row["state"] != State.NEW.value]
+    blocked = await pool.fetchval(
+        "SELECT count(*) FROM tasks WHERE state = $1", State.BLOCKED.value
+    )
     finished = await pool.fetch(
         """
         SELECT state, count(*) AS total FROM tasks
@@ -191,6 +194,7 @@ async def digest_text(pool: asyncpg.Pool, settings: Settings) -> str:
     lines = ["vLooper digest"]
     lines.append(f"Queue: {len(queued)}")
     lines.extend(_task_line(row) for row in queued)
+    lines.append(f"blocked: {blocked}")
     lines.append(f"Ready to merge: {len(waiting)}")
     for row in waiting:
         link = f" — https://github.com/{settings.org}/{row['repo']}/pull/{row['pr_number']}"
