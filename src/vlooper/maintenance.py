@@ -16,7 +16,7 @@ from vlooper.github.client import Gh
 from vlooper.github.pr import pr_status
 from vlooper.models import State
 from vlooper.pipeline.workspace import prune_workspaces, workspace_path
-from vlooper.state import ACTIVE_STATES, MERGE_WAIT_STATES, transition
+from vlooper.state import MERGE_WAIT_STATES, PROTECTED_STATES, transition
 from vlooper.telegram.control import Control
 
 log = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ class Maintenance:
             log.info("disk recovered", extra={"free_gib": free / 1024**3})
 
     async def prune(self, *, now: float | None = None) -> tuple[list[Path], list[Path]]:
-        active = await tasks_in_states(self._pool, ACTIVE_STATES)
+        active = await tasks_in_states(self._pool, PROTECTED_STATES)
         protected_paths = {
             workspace_path(self._settings.workspace_dir, task.repo, task.kind, task.number)
             for task in active

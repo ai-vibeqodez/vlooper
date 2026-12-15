@@ -14,6 +14,7 @@ from vlooper.db import add_hint, get_task, interrupt_open_runs, tasks_in_states
 from vlooper.github.client import Gh, GhError
 from vlooper.github.fork import GitError, PushRejectedError, RebaseConflictError
 from vlooper.models import State, Task, Trigger
+from vlooper.pipeline.blocked import park_blocked, parse_blocked
 from vlooper.pipeline.checks import CheckResult
 from vlooper.pipeline.delivery import (
     Delivery,
@@ -24,8 +25,8 @@ from vlooper.pipeline.execute import AgentRunError, Executor
 from vlooper.pipeline.reviewer import Reviewer
 from vlooper.pipeline.workspace import prune_workspaces, workspace_path
 from vlooper.state import (
-    ACTIVE_STATES,
     MERGE_WAIT_STATES,
+    PROTECTED_STATES,
     RECOVERABLE_STATES,
     StopReason,
     task_lease,
@@ -138,6 +139,10 @@ class TaskPipeline:
             task, summary, run_id = await self._executor.implement(
                 self, task, prepared, guard, cancel
             )
+            question = parse_blocked(summary) if task.kind == "issue" else None
+            if question is not None:
+                return await park_blocked(self, task, question)
+            task = await self._transition(task, State.CHECKING)
             task, summary, check = await self._executor.check_loop(
                 self, task, prepared, guard, cancel, summary, run_id
             )
@@ -279,7 +284,7 @@ class TaskPipeline:
             return task
 
     async def _prune(self) -> None:
-        active = await tasks_in_states(self._pool, ACTIVE_STATES)
+        active = await tasks_in_states(self._pool, PROTECTED_STATES)
         protected = {
             workspace_path(self._settings.workspace_dir, item.repo, item.kind, item.number)
             for item in active

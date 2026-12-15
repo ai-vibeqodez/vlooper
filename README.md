@@ -52,8 +52,11 @@ stopped/failed/crash alerts are sent, and owner hints are stored in `kv` and inj
 the next implement/fix prompt. The auth/billing/disk alert triggers landed in Phase 7.
 The worker also consumes T2 owner feedback on waiting PRs (marks the PR draft, runs a fix
 round, checks, pushes and re-reviews) and T4 answers on blocked issues (adds the answer as
-a hint and resumes implementation). Reviewer-posted reviews are recorded as processed so
-the bot never feeds on its own review output.
+a hint and resumes implementation). The implementer blocks by ending its final message
+with `VLOOPER_BLOCKED: <question>`; vLooper posts the question on the issue, marks earlier
+comments processed, alerts Telegram and keeps the workspace until the owner answers.
+Reviewer-posted reviews are recorded as processed so the bot never feeds on its own
+review output.
 
 Phase 7 adds the hardening pass: a DeepSeek 402 stops the current task with a `billing`
 alert and blocks new intake, a 429 or transport failure is retried once at the

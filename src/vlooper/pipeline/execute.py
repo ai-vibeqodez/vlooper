@@ -13,7 +13,7 @@ from vlooper.agent.guard import LoopGuard
 from vlooper.agent.opencode import OpenCodeRunner
 from vlooper.agent.prompts import fix_prompt, implement_prompt, prompt_hash
 from vlooper.config import Settings
-from vlooper.db import finish_run, kv_pop, record_attempt, set_run_check_output, start_run
+from vlooper.db import finish_run, pop_hints, record_attempt, set_run_check_output, start_run
 from vlooper.failures import retryable_provider_error, run_stop_reason
 from vlooper.models import RunResult, RunUsage, State, Task
 from vlooper.pipeline.checks import CheckResult, run_check
@@ -61,7 +61,8 @@ class Executor:
             issue_body=prepared.details.body,
             default_branch=prepared.details.default_branch,
             check_command=command,
-            hints=await self.take_hints(task.id),
+            hints=await pop_hints(self._pool, task.id),
+            can_block=task.kind == "issue",
         )
         task, result, run_id = await self.agent_run(
             task, prepared, role="implement", prompt=prompt, guard=guard, cancel=cancel
@@ -74,7 +75,6 @@ class Executor:
                 summary=result.summary,
                 check=None,
             )
-        task = await pipeline._transition(task, State.CHECKING)
         return task, result.summary, run_id
 
     async def check_loop(
@@ -130,7 +130,7 @@ class Executor:
                     exit_code=check.exit_code,
                     output_tail=check.output_tail,
                     previous_summary=summary,
-                    hints=await self.take_hints(task.id),
+                    hints=await pop_hints(self._pool, task.id),
                 )
                 task, result, run_id = await self.agent_run(
                     task, prepared, role="fix", prompt=prompt, guard=guard, cancel=cancel
@@ -152,12 +152,6 @@ class Executor:
                     task, trip.value, prepared=prepared, summary=summary, check=check
                 )
             return task, summary, check
-
-    async def take_hints(self, task_id: int) -> list[str]:
-        value = await kv_pop(self._pool, f"hint:{task_id}")
-        if not isinstance(value, list):
-            return []
-        return [item.strip() for item in value if isinstance(item, str) and item.strip()]
 
     async def agent_run(
         self,

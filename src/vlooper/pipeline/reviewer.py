@@ -14,7 +14,7 @@ import asyncpg
 from vlooper.agent.guard import LoopGuard
 from vlooper.agent.prompts import review_fix_prompt, review_prompt, review_retry_prompt
 from vlooper.config import Settings
-from vlooper.db import mark_comments_seen
+from vlooper.db import mark_comments_seen, pop_hints
 from vlooper.failures import run_stop_reason
 from vlooper.github.client import Gh, GhError
 from vlooper.github.pr import (
@@ -226,7 +226,7 @@ class Reviewer:
         prompt = review_fix_prompt(
             review_body=review_body,
             previous_summary=summary,
-            hints=await self._executor.take_hints(task.id),
+            hints=await pop_hints(self._pool, task.id),
         )
         task, result, run_id = await self._executor.agent_run(
             task, prepared, role="fix", prompt=prompt, guard=guard, cancel=cancel

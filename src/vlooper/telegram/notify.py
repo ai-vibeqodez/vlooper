@@ -100,7 +100,7 @@ class Notifier:
     async def notify_task(self, task: Task, note: str | None) -> None:
         text = await views.status_text(self._pool, task, self._settings, note=note)
         await self._show_card(task, text)
-        if task.state in {State.STOPPED, State.FAILED}:
+        if task.state in {State.STOPPED, State.FAILED, State.BLOCKED}:
             reason = task.last_error or task.state.value
             link = ""
             if task.pr_number is not None:

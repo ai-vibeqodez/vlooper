@@ -149,6 +149,13 @@ async def kv_pop(pool: asyncpg.Pool, key: str) -> Any | None:
     return None if value is None else json.loads(value)
 
 
+async def pop_hints(pool: asyncpg.Pool, task_id: int) -> list[str]:
+    value = await kv_pop(pool, f"hint:{task_id}")
+    if not isinstance(value, list):
+        return []
+    return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+
+
 async def get_task(pool: asyncpg.Pool, task_id: int) -> Task | None:
     row = await pool.fetchrow("SELECT * FROM tasks WHERE id = $1", task_id)
     return task_from_row(row) if row is not None else None

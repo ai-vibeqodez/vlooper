@@ -180,3 +180,35 @@ def test_stopped_task_also_sends_an_alert(tmp_path: Path, clean_db: str) -> None
             await pool.close()
 
     asyncio.run(scenario())
+
+
+def test_blocked_task_sends_an_alert_with_the_question(tmp_path: Path, clean_db: str) -> None:
+    async def scenario() -> None:
+        pool = await create_pool(clean_db)
+        try:
+            settings = _settings(clean_db, tmp_path)
+            task = await insert_task(pool, repo="demo", kind="issue", number=1)
+            assert task is not None
+            await pool.execute(
+                "UPDATE tasks SET state = 'BLOCKED', last_error = 'Keep the old API?' "
+                "WHERE id = $1",
+                task.id,
+            )
+            refreshed = await get_task(pool, task.id)
+            assert refreshed is not None
+            fake = FakeBot()
+            notifier = Notifier(
+                bot=cast(Bot, fake),
+                pool=pool,
+                settings=settings,
+                interval=0.0,
+            )
+            await notifier.notify_task(refreshed, "Keep the old API?")
+            assert len(fake.sent) == 2
+            assert "Alert (blocked)" in fake.sent[1]["text"]
+            assert "Keep the old API?" in fake.sent[1]["text"]
+            await notifier.close()
+        finally:
+            await pool.close()
+
+    asyncio.run(scenario())

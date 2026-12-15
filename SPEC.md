@@ -79,6 +79,11 @@ T2 feedback on a `READY` or `AWAITING_MERGE` task marks the PR draft, runs a fix
 the existing implementer session, then checks, pushes and re-reviews. A T4 answer is added
 as a hint and the task resumes the implementation pipeline.
 
+The implementer requests a decision by ending its final message with the line
+`VLOOPER_BLOCKED: <question>`. vLooper records the question as an issue comment, parks
+the task in `BLOCKED`, and alerts the owner. Comments already on the issue are marked
+processed, so only a new T4 answer resumes the task.
+
 ### 3.3 Exclusions
 
 * Issue is closed, locked, or has label `vlooper:skip`.

@@ -38,6 +38,7 @@ src/vlooper/
     guard.py           # loop and progress detectors
   pipeline/
     task.py            # the per-task orchestrator, failure handling, crash recovery
+    blocked.py         # blocking-question parsing and parking an issue task
     execute.py         # agent runs and the check/fix loop
     delivery.py        # workspace prep, push, draft PR, progress comments
     report.py          # sanitised PR body and progress text
@@ -208,6 +209,10 @@ T4 adds the answer as a hint and resumes implementation. Reviewer-posted reviews
 marked seen so they never re-enter as feedback; approvals and dismissed reviews are
 ignored. Verified locally: 2026-12-15 targeted trigger tests plus the full suite.
 The live lab DoD run is pending the owner.
+The implementer now reaches `BLOCKED` by ending its final message with
+`VLOOPER_BLOCKED: <question>`; vLooper posts the sanitised question on the issue, marks
+existing comments processed, alerts Telegram, and keeps the workspace until T4 resumes
+it. Verified locally: blocked → T4 → approved PR pipeline test and the full suite.
 
 ## 7. Phase 6 — Telegram
 

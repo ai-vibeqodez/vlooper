@@ -35,6 +35,8 @@ ACTIVE_STATES = (
 # Tasks waiting for the owner's merge survive a restart; merge polling finishes them.
 MERGE_WAIT_STATES = (State.READY, State.AWAITING_MERGE)
 RECOVERABLE_STATES = tuple(state for state in ACTIVE_STATES if state not in MERGE_WAIT_STATES)
+# Blocked tasks keep their workspace and logs until the owner answers.
+PROTECTED_STATES = (*ACTIVE_STATES, State.BLOCKED)
 
 
 class StopReason(StrEnum):
