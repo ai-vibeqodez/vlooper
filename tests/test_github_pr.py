@@ -1,4 +1,6 @@
 import asyncio
+import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
@@ -10,10 +12,10 @@ from vlooper.github.client import Gh
 from vlooper.github.pr import (
     comment_pr,
     create_draft_pr,
-    post_review,
     pr_status,
     preflight_ci,
 )
+from vlooper.github.review import post_review
 
 
 def test_review_posts_with_reviewer_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -48,7 +50,8 @@ def test_create_draft_pr_is_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPat
                         "headRepositoryOwner": {"login": "ai-vibeqodez"},
                     }
                 ],
-            }
+            },
+            {"args": ["api", "--method", "PATCH"], "stdout": ""},
         ],
     )
     gh = Gh("engineer-token", "reviewer-token")
@@ -65,7 +68,11 @@ def test_create_draft_pr_is_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         )
     )
     assert pr.number == 7
-    assert all(call["argv"][:2] != ["pr", "create"] for call in tools.calls("gh"))
+    calls = tools.calls("gh")
+    assert all(call["argv"][:2] != ["pr", "create"] for call in calls)
+    edit = next(call["argv"] for call in calls if call["argv"][:2] == ["api", "--method"])
+    assert edit[edit.index("-f") + 1] == "title=fix"
+    assert edit[edit.index("-f", edit.index("-f") + 1) + 1] == "body=body"
 
 
 def test_create_draft_pr_parses_create_output(
@@ -103,6 +110,61 @@ def test_create_draft_pr_parses_create_output(
     )
     assert "--draft" in create_call
     assert "ai-vibeqodez:vlooper/1-fix" in create_call
+
+
+def test_create_draft_pr_rechecks_after_transient_create(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gh = Gh("engineer-token", "reviewer-token")
+    created = False
+    create_calls = 0
+    list_calls = 0
+
+    async def communicate(
+        args: Sequence[str], _env: dict[str, str], _input_text: str | None
+    ) -> tuple[int, str, str]:
+        nonlocal created, create_calls, list_calls
+        if args[:2] == ["pr", "list"]:
+            list_calls += 1
+            items: list[dict[str, object]] = []
+            if created:
+                items = [
+                    {
+                        "number": 7,
+                        "url": "https://github.com/ai-warevo/demo/pull/7",
+                        "state": "OPEN",
+                        "isDraft": True,
+                        "headRefName": "vlooper/1-fix",
+                        "headRepositoryOwner": {"login": "ai-vibeqodez"},
+                    }
+                ]
+            return 0, json.dumps(items), ""
+        if args[:2] == ["pr", "create"]:
+            create_calls += 1
+            created = True
+            return 1, "", "GraphQL: Something went wrong while executing your query"
+        raise AssertionError(f"unexpected gh command: {args}")
+
+    async def no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(gh, "_communicate", communicate)
+    monkeypatch.setattr("vlooper.github.client.asyncio.sleep", no_sleep)
+    pr = asyncio.run(
+        create_draft_pr(
+            gh,
+            "demo",
+            "ai-warevo",
+            base="main",
+            branch="vlooper/1-fix",
+            bot_login="ai-vibeqodez",
+            title="fix",
+            body="body",
+        )
+    )
+    assert pr.number == 7
+    assert create_calls == 1
+    assert list_calls == 2
 
 
 def test_comment_pr_uses_engineer_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

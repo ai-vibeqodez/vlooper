@@ -130,7 +130,7 @@ async def _checked_git(args: Sequence[str], *, cwd: Path, login: str, token: str
 
 async def ensure_fork(gh: Gh, repo: str, *, org: str, bot_login: str) -> None:
     try:
-        await gh.run_text(
+        await gh.run_json(
             ["repo", "view", f"{bot_login}/{repo}", "--json", "name"],
             role=TokenRole.ENGINEER,
         )

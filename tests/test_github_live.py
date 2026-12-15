@@ -13,7 +13,8 @@ import pytest
 
 from vlooper.github.client import Gh, TokenRole
 from vlooper.github.fork import _run_git, clone_fork, ensure_fork, push, start_branch
-from vlooper.github.pr import create_draft_pr, find_pr, post_review
+from vlooper.github.pr import create_draft_pr, find_pr
+from vlooper.github.review import post_review
 
 ORG = "ai-warevo"
 BOT = "ai-vibeqodez"

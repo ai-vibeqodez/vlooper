@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from vlooper.github.pr import ReviewVerdict
+from vlooper.github.review import ReviewVerdict
 
 
 @dataclass(frozen=True, slots=True)

@@ -260,10 +260,13 @@ Status 2026-12-14: implemented in code except the infrastructure checks. Added: 
 retention; one orchestrator-level retry for 429/transport failures; `billing` and
 `rate_limit` stop reasons with a billing alert and intake block; GitHub 401/403 intake
 block plus alert and rate-limit backoff until reset; local compose memory/pid limits and
-explicit proxy variables. The daily DB backup and restore remain owned by `vpsqa` per SPEC
+explicit proxy variables. 2026-12-15: added limited retry for transient GitHub
+GraphQL/5xx/timeout failures on reads and draft-PR create/update, and refresh of a reused
+issue PR title/body after `/retry`; comments and issue creation remain non-retrying. The
+daily DB backup and restore remain owned by `vpsqa` per SPEC
 §12, not vlooper. Existing tests already cover env token filtering, transcript/log
 redaction and reviewer dirty-workspace discard. `repos.yaml` already matches SPEC §17.
-Verified locally: `make ci` — 116 passed, 2 skipped. Still pending: live egress allowlist,
+Verified locally: `make ci` — 147 passed, 2 skipped. Still pending: live egress allowlist,
 `env` in a real agent run, a week of logs/disk measurements, and backup/restore on the VPS.
 The 402/429/transport classification is text-based; the exact DeepSeek error strings were
 not observed in the Phase 0 spike and need confirmation on the first live run.

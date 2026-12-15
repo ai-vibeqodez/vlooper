@@ -147,6 +147,8 @@ between the two is detectable and idempotent.
   the conflict list in the PR, and notify Telegram. Never resolve conflicts by guessing.
 * PR creation: `gh pr create --repo ai-warevo/<repo> --base <default> --head ai-vibeqodez:<branch> --draft`.
 * The PR is created once and reused for every later round (looked up by head branch).
+  When an existing issue PR is reused after `/retry`, its title and body are refreshed from
+  the latest summary and checks.
 * `gh pr ready` is called only after `senior-architect` approves the current head commit.
 * A new push after approval withdraws the old approval; the reviewer must review again.
 
@@ -502,6 +504,7 @@ either, and a bot holding GitHub credentials.
 |---|---|
 | GitHub 401/403 | stop intake, alert, keep the queue |
 | GitHub rate limit | back off until `X-RateLimit-Reset`, resume automatically |
+| GitHub GraphQL/5xx/timeout | retry reads and draft-PR create/update up to 3 attempts with backoff; a create retry re-checks the head branch first; comments and issue creation are not retried |
 | DeepSeek 402 (billing) | stop new tasks, alert, let the current task finish or stop it |
 | DeepSeek 429 / transport timeout | rely on OpenCode retries; one orchestrator-level retry, then stop |
 | Fork missing / no permission | stop with an actionable message; no retry loop |

@@ -1,15 +1,22 @@
 """GitHub pull-request operations."""
 
+import asyncio
 import re
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import asyncpg
 
 from vlooper.db import kv_get, kv_set
-from vlooper.github.client import Gh, GhError, TokenRole
-
-ReviewVerdict = Literal["approve", "request_changes"]
+from vlooper.github.client import (
+    RETRY_ATTEMPTS,
+    Gh,
+    GhError,
+    TokenRole,
+    is_transient_error,
+    retry_delay,
+    retry_transient,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,38 +101,82 @@ async def create_draft_pr(
     body: str,
     role: TokenRole = TokenRole.ENGINEER,
 ) -> PRInfo:
+    """Find the branch's PR or create it; refresh an existing PR's title and body."""
     existing = await find_pr(gh, repo, org, branch, bot_login, role=role)
     if existing is not None:
+        await update_pr(gh, repo, org, existing.number, title=title, body=body, role=role)
         return existing
-    output = await gh.run_text(
-        [
-            "pr",
-            "create",
-            "--repo",
-            f"{org}/{repo}",
-            "--base",
-            base,
-            "--head",
-            f"{bot_login}:{branch}",
-            "--draft",
-            "--title",
-            title,
-            "--body",
-            body,
-        ],
-        role=role,
-    )
-    match = re.search(r"https://github\.com/\S+/pull/(\d+)", output)
-    if match is None:
-        raise GhError("gh pr create did not print a pull request URL")
-    return PRInfo(
-        number=int(match.group(1)),
-        url=match.group(0),
-        state="OPEN",
-        is_draft=True,
-        head_ref=branch,
-        head_owner=bot_login,
-    )
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            output = await gh.run_text(
+                [
+                    "pr",
+                    "create",
+                    "--repo",
+                    f"{org}/{repo}",
+                    "--base",
+                    base,
+                    "--head",
+                    f"{bot_login}:{branch}",
+                    "--draft",
+                    "--title",
+                    title,
+                    "--body",
+                    body,
+                ],
+                role=role,
+            )
+        except GhError as exc:
+            if attempt == RETRY_ATTEMPTS or not is_transient_error(exc):
+                raise
+            await asyncio.sleep(retry_delay(attempt))
+            existing = await find_pr(gh, repo, org, branch, bot_login, role=role)
+            if existing is not None:
+                return existing
+            continue
+        match = re.search(r"https://github\.com/\S+/pull/(\d+)", output)
+        if match is None:
+            raise GhError("gh pr create did not print a pull request URL")
+        return PRInfo(
+            number=int(match.group(1)),
+            url=match.group(0),
+            state="OPEN",
+            is_draft=True,
+            head_ref=branch,
+            head_owner=bot_login,
+        )
+    raise AssertionError("retry loop exhausted")
+
+
+async def update_pr(
+    gh: Gh,
+    repo: str,
+    org: str,
+    number: int,
+    *,
+    title: str,
+    body: str,
+    role: TokenRole = TokenRole.ENGINEER,
+) -> None:
+    """Refresh an existing PR title/body (safe to retry: setting the same values is idempotent)."""
+
+    async def edit() -> str:
+        # REST avoids `gh pr edit`'s GraphQL query for deprecated projectCards.
+        return await gh.run(
+            [
+                "api",
+                "--method",
+                "PATCH",
+                f"repos/{org}/{repo}/pulls/{number}",
+                "-f",
+                f"title={title}",
+                "-f",
+                f"body={body}",
+            ],
+            role=role,
+        )
+
+    await retry_transient(edit)
 
 
 async def comment_issue(
@@ -156,74 +207,6 @@ async def comment_pr(
         ["pr", "comment", str(number), "--repo", f"{org}/{repo}", "--body", body],
         role=role,
     )
-
-
-async def post_review(
-    gh: Gh,
-    repo: str,
-    org: str,
-    number: int,
-    verdict: ReviewVerdict,
-    body: str,
-    *,
-    role: TokenRole = TokenRole.REVIEWER,
-) -> None:
-    flag = "--approve" if verdict == "approve" else "--request-changes"
-    await gh.run(
-        [
-            "pr",
-            "review",
-            str(number),
-            "--repo",
-            f"{org}/{repo}",
-            flag,
-            "--body",
-            body,
-        ],
-        role=role,
-    )
-
-
-async def mark_ready(
-    gh: Gh,
-    repo: str,
-    org: str,
-    number: int,
-    *,
-    role: TokenRole = TokenRole.ENGINEER,
-) -> None:
-    await gh.run(["pr", "ready", str(number), "--repo", f"{org}/{repo}"], role=role)
-
-
-async def mark_draft(
-    gh: Gh,
-    repo: str,
-    org: str,
-    number: int,
-    *,
-    role: TokenRole = TokenRole.ENGINEER,
-) -> None:
-    await gh.run(["pr", "ready", str(number), "--repo", f"{org}/{repo}", "--undo"], role=role)
-
-
-async def review_ids_by(
-    gh: Gh,
-    repo: str,
-    org: str,
-    number: int,
-    login: str,
-    *,
-    role: TokenRole = TokenRole.REVIEWER,
-) -> list[int]:
-    """Return the REST ids of all reviews on the pull request authored by login."""
-    reviews = await gh.api_all(f"repos/{org}/{repo}/pulls/{number}/reviews", role=role)
-    ids: list[int] = []
-    for review in reviews:
-        user = review.get("user")
-        author = str(user.get("login") or "") if isinstance(user, dict) else ""
-        if author == login and isinstance(review.get("id"), int):
-            ids.append(int(review["id"]))
-    return ids
 
 
 async def pr_status(

@@ -36,10 +36,7 @@ from vlooper.pipeline.workspace import (
 
 log = logging.getLogger(__name__)
 
-_WIP_EMPTY_REASONS = {reason.value for reason in GuardReason} | {
-    "fix_rounds",
-    "cancelled",
-}
+_WIP_EMPTY_REASONS = {reason.value for reason in GuardReason} | {"fix_rounds", "cancelled"}
 
 
 class NoChangesError(RuntimeError):
@@ -246,8 +243,6 @@ class Delivery:
         stop_reason: str | None,
         announce: bool,
     ) -> Task:
-        if task.pr_number is not None:
-            return task
         body = build_pr_body(
             kind=task.kind,
             number=task.number,
@@ -255,6 +250,9 @@ class Delivery:
             checks=check,
             stop_reason=stop_reason,
         )
+        if task.pr_number is not None and task.kind != "issue":
+            return task
+        opened = task.pr_number is None
         pr = await create_draft_pr(
             self._gh,
             task.repo,
@@ -266,7 +264,7 @@ class Delivery:
             body=body,
         )
         task = await set_task_pr(self._pool, task.id, pr.number)
-        if announce:
+        if announce and opened:
             await self.comment(task, f"Opened draft PR #{pr.number}: {pr.url}")
         return task
 

@@ -2,14 +2,39 @@
 
 import asyncio
 import json
+import logging
 import os
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, NoReturn
 from urllib.parse import urlencode
 
 from vlooper.logging import redact
+
+log = logging.getLogger(__name__)
+
+RETRY_ATTEMPTS = 3
+_RETRY_BASE_DELAY = 1.0
+_HTTP_5XX = re.compile(r"\bhttp 5\d\d\b")
+_TRANSIENT_MARKERS = (
+    "something went wrong while executing your query",
+    "an error occurred while executing",
+    "internal server error",
+    "bad gateway",
+    "service unavailable",
+    "gateway timeout",
+    "connection reset",
+    "connection refused",
+    "connection aborted",
+    "connection closed",
+    "unexpected eof",
+    "temporary failure in name resolution",
+    "temporarily unavailable",
+    "timed out",
+    "timeout",
+)
 
 
 class TokenRole(StrEnum):
@@ -83,6 +108,36 @@ def rate_limit_delay(
     return max((reset_at - current).total_seconds(), 1.0)
 
 
+def is_transient_error(error: GhError) -> bool:
+    """Whether a gh failure is a server/transport hiccup worth retrying."""
+    if isinstance(error, (GhAuthError, GhNotFoundError, GhRateLimitError)):
+        return False
+    text = (error.stderr or str(error)).lower()
+    return bool(_HTTP_5XX.search(text)) or any(marker in text for marker in _TRANSIENT_MARKERS)
+
+
+def retry_delay(attempt: int) -> float:
+    """Exponential delay in seconds before the next attempt (1-based)."""
+    return _RETRY_BASE_DELAY * (2.0 ** (attempt - 1))
+
+
+async def retry_transient[T](operation: Callable[[], Awaitable[T]]) -> T:
+    """Retry a read or an idempotent operation on a transient GitHub failure."""
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            return await operation()
+        except GhError as exc:
+            if attempt >= RETRY_ATTEMPTS or not is_transient_error(exc):
+                raise
+            delay = retry_delay(attempt)
+            log.warning(
+                "transient GitHub failure; retrying",
+                extra={"attempt": attempt, "delay": delay, "error": str(exc)[:300]},
+            )
+            await asyncio.sleep(delay)
+    raise AssertionError("retry loop exhausted")
+
+
 class Gh:
     def __init__(
         self,
@@ -130,7 +185,8 @@ class Gh:
         role: TokenRole = TokenRole.ENGINEER,
         input_text: str | None = None,
     ) -> Any:
-        output = await self.run(args, role=role, input_text=input_text)
+        """Run a read-only JSON command, retrying a transient server or transport failure."""
+        output = await retry_transient(lambda: self.run(args, role=role, input_text=input_text))
         try:
             return json.loads(output)
         except json.JSONDecodeError as exc:

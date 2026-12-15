@@ -209,6 +209,7 @@ def _rules(*, pr_comment: bool = False) -> list[dict[str, object]]:
             "args": ["api", "repos/ai-warevo/demo/pulls/"],
             "stdout": [{"id": 501, "user": {"login": "senior-architect"}}],
         },
+        {"args": ["api", "--method", "PATCH"], "stdout": ""},
         {"args": ["issue", "comment"], "stdout": ""},
     ]
     if pr_comment:

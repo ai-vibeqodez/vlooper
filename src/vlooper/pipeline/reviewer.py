@@ -17,7 +17,7 @@ from vlooper.config import Settings
 from vlooper.db import archive_hints, hint_history, mark_comments_seen, pop_hints
 from vlooper.failures import run_stop_reason
 from vlooper.github.client import Gh, GhError
-from vlooper.github.pr import (
+from vlooper.github.review import (
     mark_draft,
     mark_ready,
     post_review,

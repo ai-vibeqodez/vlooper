@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -8,8 +9,11 @@ from tests.fakes import FakeTools
 from vlooper.github.client import (
     Gh,
     GhAuthError,
+    GhError,
+    GhNotFoundError,
     GhRateLimitError,
     TokenRole,
+    is_transient_error,
     rate_limit_delay,
 )
 
@@ -85,3 +89,54 @@ def test_rate_limit_delay_waits_for_reset() -> None:
     assert rate_limit_delay(None, fallback=60, now=now) == 60
     assert rate_limit_delay(now + timedelta(seconds=30), fallback=60, now=now) == 30
     assert rate_limit_delay(now - timedelta(seconds=5), fallback=60, now=now) == 1.0
+
+
+def test_transient_error_detection() -> None:
+    assert is_transient_error(GhError("GraphQL: Something went wrong while executing your query"))
+    assert is_transient_error(GhError("HTTP 503: Service Unavailable"))
+    assert is_transient_error(GhError("gh pr list timed out after 120s"))
+    assert not is_transient_error(GhAuthError("HTTP 401: Bad credentials"))
+    assert not is_transient_error(GhNotFoundError("HTTP 404: Not Found"))
+    assert not is_transient_error(GhRateLimitError("API rate limit already exceeded"))
+
+
+def test_read_retries_transient_graphql_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    gh = Gh("engineer-token", "reviewer-token")
+    calls = 0
+
+    async def communicate(
+        _args: Sequence[str], _env: dict[str, str], _input_text: str | None
+    ) -> tuple[int, str, str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return 1, "", "GraphQL: Something went wrong while executing your query"
+        return 0, '{"name": "demo"}', ""
+
+    async def no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(gh, "_communicate", communicate)
+    monkeypatch.setattr("vlooper.github.client.asyncio.sleep", no_sleep)
+    assert asyncio.run(gh.run_json(["repo", "view", "demo"])) == {"name": "demo"}
+    assert calls == 2
+
+
+def test_mutation_is_not_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tools = FakeTools(tmp_path)
+    tools.add("gh")
+    tools.install(monkeypatch)
+    tools.set_rules(
+        "gh",
+        [
+            {
+                "args": ["issue", "create"],
+                "code": 1,
+                "stderr": "GraphQL: Something went wrong while executing your query",
+            }
+        ],
+    )
+    gh = Gh("engineer-token", "reviewer-token")
+    with pytest.raises(GhError):
+        asyncio.run(gh.run_text(["issue", "create", "--repo", "ai-warevo/demo"]))
+    assert len(tools.calls("gh")) == 1
