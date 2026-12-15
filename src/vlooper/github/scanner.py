@@ -92,18 +92,24 @@ class Scanner:
         return repos
 
     async def _scan_issues(self, repo: str) -> list[Trigger]:
-        items = await self._gh.api_all(
-            f"repos/{self._repos.org}/{repo}/issues",
-            {"state": "open", "assignee": self._bot_login},
-        )
+        # The bot may not be able to assign issues to itself, so its own issues come
+        # through the creator query; assigned work keeps the assignee query.
+        items: dict[int, dict[str, Any]] = {}
+        for field in ("assignee", "creator"):
+            for item in await self._gh.api_all(
+                f"repos/{self._repos.org}/{repo}/issues",
+                {"state": "open", field: self._bot_login},
+            ):
+                if not (item.get("pull_request") or item.get("locked")):
+                    items[int(item["number"])] = item
         triggers: list[Trigger] = []
-        for item in items:
-            if item.get("pull_request") or item.get("locked"):
-                continue
+        for item in items.values():
             author = _login(item.get("user"))
             if author not in self._whitelist:
                 continue
-            if self._bot_login not in _values(item.get("assignees"), "login"):
+            if author != self._bot_login and self._bot_login not in _values(
+                item.get("assignees"), "login"
+            ):
                 continue
             if "vlooper:skip" in _values(item.get("labels"), "name"):
                 continue

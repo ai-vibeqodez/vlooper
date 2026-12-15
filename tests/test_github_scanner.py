@@ -34,6 +34,22 @@ def _scanner(pool: asyncpg.Pool, gh: Gh) -> Scanner:
     )
 
 
+def _issue(
+    number: int,
+    author: str,
+    assignees: tuple[str, ...] = (),
+    labels: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    return {
+        "number": number,
+        "user": {"login": author},
+        "assignees": [{"login": login} for login in assignees],
+        "labels": [{"name": label} for label in labels],
+        "locked": False,
+        "state": "open",
+    }
+
+
 def test_t1_issues_are_deduplicated_and_filtered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_db: str
 ) -> None:
@@ -41,30 +57,11 @@ def test_t1_issues_are_deduplicated_and_filtered(
     tools.add("gh")
     tools.install(monkeypatch)
     issues = [
-        {
-            "number": 1,
-            "user": {"login": "loktionov129"},
-            "assignees": [{"login": "ai-vibeqodez"}],
-            "labels": [],
-            "locked": False,
-            "state": "open",
-        },
-        {
-            "number": 2,
-            "user": {"login": "stranger"},
-            "assignees": [{"login": "ai-vibeqodez"}],
-            "labels": [],
-            "locked": False,
-            "state": "open",
-        },
-        {
-            "number": 3,
-            "user": {"login": "loktionov129"},
-            "assignees": [{"login": "ai-vibeqodez"}],
-            "labels": [{"name": "vlooper:skip"}],
-            "locked": False,
-            "state": "open",
-        },
+        _issue(1, "loktionov129", ("ai-vibeqodez",)),
+        _issue(2, "stranger", ("ai-vibeqodez",)),
+        _issue(3, "loktionov129", ("ai-vibeqodez",), ("vlooper:skip",)),
+        _issue(4, "ai-vibeqodez"),
+        _issue(5, "loktionov129"),
     ]
     tools.set_rules("gh", [_REPOS, {**_ISSUES, "stdout": issues}, _PULLS])
     gh = Gh("engineer-token", "reviewer-token")
@@ -74,14 +71,21 @@ def test_t1_issues_are_deduplicated_and_filtered(
         try:
             scanner = _scanner(pool, gh)
             triggers = await scanner.scan()
-            assert [(t.source, t.number) for t in triggers] == [("T1", 1)]
+            assert [(t.source, t.number) for t in triggers] == [("T1", 1), ("T1", 4)]
             assert triggers[0].task_id > 0
-            assert await pool.fetchval("SELECT count(*) FROM tasks") == 1
+            assert await pool.fetchval("SELECT count(*) FROM tasks") == 2
             assert await scanner.scan() == []
         finally:
             await pool.close()
 
     asyncio.run(scenario())
+    issue_queries = [
+        call["argv"][1]
+        for call in tools.calls("gh")
+        if call["argv"][0] == "api" and call["argv"][1].startswith("repos/ai-warevo/demo/issues?")
+    ]
+    assert any("assignee=ai-vibeqodez" in query for query in issue_queries)
+    assert any("creator=ai-vibeqodez" in query for query in issue_queries)
 
 
 def test_t3_pr_task_created_once(

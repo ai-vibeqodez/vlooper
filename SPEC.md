@@ -33,8 +33,8 @@ Rules that follow from this:
 
 In scope:
 
-* Issues assigned to `ai-vibeqodez` by a whitelisted author (see §3), in a repository
-  not excluded by `repos.yaml`.
+* Issues authored by `ai-vibeqodez` itself, or assigned to it by a whitelisted author
+  (see §3), in a repository not excluded by `repos.yaml`.
 * PRs whose head branch lives in the `ai-vibeqodez` fork, when assigned to the bot or
   when a whitelisted reviewer leaves review feedback.
 * Creating issues from Telegram on the owner's behalf.
@@ -65,7 +65,7 @@ quoted into a prompt.
 
 | # | Trigger | Condition |
 |---|---|---|
-| T1 | Issue work | Open issue, assignee `ai-vibeqodez`, author in whitelist |
+| T1 | Issue work | Open issue, author in whitelist, and either the author is `ai-vibeqodez` or the assignee is `ai-vibeqodez` |
 | T2 | PR feedback | Review requesting changes or review comment on a PR owned by the bot, author `loktionov129` or `senior-architect`, not yet processed |
 | T3 | PR work | Open PR in our fork assigned to `ai-vibeqodez` |
 | T4 | Issue answer | Comment on a tracked issue from a whitelisted author while the task is `BLOCKED` |
