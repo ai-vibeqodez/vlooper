@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import NoReturn
 
 import asyncpg
@@ -10,10 +10,10 @@ import asyncpg
 from vlooper.agent.guard import GuardLimits, LoopGuard
 from vlooper.agent.opencode import OpenCodeRunner
 from vlooper.config import ReposConfig, Settings
-from vlooper.db import get_task, interrupt_open_runs, tasks_in_states
+from vlooper.db import add_hint, get_task, interrupt_open_runs, tasks_in_states
 from vlooper.github.client import Gh, GhError
 from vlooper.github.fork import GitError, PushRejectedError, RebaseConflictError
-from vlooper.models import State, Task
+from vlooper.models import State, Task, Trigger
 from vlooper.pipeline.checks import CheckResult
 from vlooper.pipeline.delivery import (
     Delivery,
@@ -25,6 +25,7 @@ from vlooper.pipeline.reviewer import Reviewer
 from vlooper.pipeline.workspace import prune_workspaces, workspace_path
 from vlooper.state import (
     ACTIVE_STATES,
+    MERGE_WAIT_STATES,
     RECOVERABLE_STATES,
     StopReason,
     task_lease,
@@ -74,18 +75,29 @@ class TaskPipeline:
             model_default=model_default,
             model_escalated=model_escalated,
         )
-        self._reviewer = Reviewer(settings=settings, gh=gh, executor=self._executor)
+        self._reviewer = Reviewer(pool=pool, settings=settings, gh=gh, executor=self._executor)
 
-    async def run(self, task_id: int, *, cancel: asyncio.Event | None = None) -> Task:
+    async def run(
+        self,
+        task_id: int,
+        *,
+        triggers: Sequence[Trigger] = (),
+        cancel: asyncio.Event | None = None,
+    ) -> Task:
         task = await get_task(self._pool, task_id)
         if task is None:
             raise LookupError(f"task {task_id} not found")
-        if task.state is not State.NEW:
+        if triggers:
+            source = triggers[0].source
+            allowed = MERGE_WAIT_STATES if source == "T2" else (State.BLOCKED,)
+            if source not in ("T2", "T4") or task.state not in allowed:
+                raise ValueError(f"task {task_id} is {task.state.value}; cannot resume {source}")
+        elif task.state is not State.NEW:
             raise ValueError(f"task {task_id} is {task.state.value}, not NEW")
         guard = LoopGuard(GuardLimits.from_settings(self._settings))
         log.info("task started", extra={"task_id": task.id, "repo": task.repo})
         try:
-            return await self._run_task(task, guard, cancel)
+            return await self._run_task(task, guard, cancel, triggers)
         except _PipelineStopped as stopped:
             log.info(
                 "task stopped",
@@ -93,11 +105,32 @@ class TaskPipeline:
             )
             return stopped.task
 
-    async def _run_task(self, task: Task, guard: LoopGuard, cancel: asyncio.Event | None) -> Task:
+    async def _run_task(
+        self,
+        task: Task,
+        guard: LoopGuard,
+        cancel: asyncio.Event | None,
+        triggers: Sequence[Trigger] = (),
+    ) -> Task:
         prepared: Prepared | None = None
         summary = ""
         check: CheckResult | None = None
+
+        async def stop(reason: StopReason | str, detail: str | None = None) -> NoReturn:
+            await self._stop(
+                task, reason, prepared=prepared, summary=summary, check=check, detail=detail
+            )
+
         try:
+            if triggers:
+                if triggers[0].source == "T2":
+                    prepared = await self._delivery.prepare(task)
+                    return await self._reviewer.feedback_loop(
+                        self, task, prepared, guard, cancel, triggers
+                    )
+                for trigger in triggers:
+                    if trigger.body:
+                        await add_hint(self._pool, task.id, trigger.body)
             task = await self._transition(task, State.PREPARING)
             prepared = await self._delivery.prepare(task)
             task = await self._transition(task, State.IMPLEMENTING)
@@ -120,67 +153,24 @@ class TaskPipeline:
             raise
         except RebaseConflictError as exc:
             files = ", ".join(exc.files) or "unknown files"
-            await self._stop(
-                task,
-                StopReason.REBASE_CONFLICT,
-                prepared=prepared,
-                summary=summary,
-                check=check,
-                detail=f"Conflicting files: {files}",
-            )
+            await stop(StopReason.REBASE_CONFLICT, f"Conflicting files: {files}")
         except PushRejectedError as exc:
             log.warning("push rejected after retry", extra={"task_id": task.id, "error": exc})
-            await self._stop(
-                task,
-                StopReason.PUSH_REJECTED,
-                prepared=prepared,
-                summary=summary,
-                check=check,
-            )
+            await stop(StopReason.PUSH_REJECTED)
         except NoChangesError:
-            await self._stop(
-                task,
-                StopReason.NO_CHANGES,
-                prepared=prepared,
-                summary=summary,
-                check=check,
-            )
+            await stop(StopReason.NO_CHANGES)
         except AgentRunError as exc:
             log.warning("agent run failed", extra={"task_id": task.id, "error": exc})
-            await self._stop(
-                task,
-                StopReason.AGENT_ERROR,
-                prepared=prepared,
-                summary=summary,
-                check=check,
-            )
+            await stop(StopReason.AGENT_ERROR)
         except GitError as exc:
             log.warning("git failure", extra={"task_id": task.id, "error": exc})
-            await self._stop(
-                task,
-                StopReason.GIT_ERROR,
-                prepared=prepared,
-                summary=summary,
-                check=check,
-            )
+            await stop(StopReason.GIT_ERROR)
         except GhError as exc:
             log.warning("github failure", extra={"task_id": task.id, "error": exc})
-            await self._stop(
-                task,
-                StopReason.GITHUB_ERROR,
-                prepared=prepared,
-                summary=summary,
-                check=check,
-            )
+            await stop(StopReason.GITHUB_ERROR)
         except Exception:
             log.exception("unexpected pipeline failure", extra={"task_id": task.id})
-            await self._stop(
-                task,
-                StopReason.UNEXPECTED,
-                prepared=prepared,
-                summary=summary,
-                check=check,
-            )
+            await stop(StopReason.UNEXPECTED)
 
     async def _stop(
         self,

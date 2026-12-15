@@ -3,23 +3,32 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import secrets
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+
+import asyncpg
 
 from vlooper.agent.guard import LoopGuard
 from vlooper.agent.prompts import review_fix_prompt, review_prompt, review_retry_prompt
 from vlooper.config import Settings
+from vlooper.db import mark_comments_seen
 from vlooper.failures import run_stop_reason
 from vlooper.github.client import Gh, GhError
-from vlooper.github.pr import ReviewVerdict, mark_ready, post_review
-from vlooper.models import RunResult, State, Task
+from vlooper.github.pr import (
+    mark_draft,
+    mark_ready,
+    post_review,
+    review_ids_by,
+)
+from vlooper.models import RunResult, State, Task, Trigger
 from vlooper.pipeline.checks import CheckResult
 from vlooper.pipeline.delivery import Prepared
 from vlooper.pipeline.execute import Executor
 from vlooper.pipeline.report import describe_checks, sanitize_text
+from vlooper.pipeline.verdict import Verdict, parse_verdict
 from vlooper.pipeline.workspace import diff
 from vlooper.state import StopReason
 
@@ -30,74 +39,31 @@ log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
-class Verdict:
-    verdict: ReviewVerdict
-    summary: str
-    body: str
-    blocking: tuple[str, ...]
-    nits: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     run: RunResult
     run_id: int
     verdict: Verdict | None
 
 
-def _strings(value: Any) -> tuple[str, ...] | None:
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        return None
-    return tuple(value)
-
-
-def _body(summary: str, blocking: tuple[str, ...], nits: tuple[str, ...]) -> str:
-    parts = [summary.strip() or "No summary was returned by the reviewer."]
-    if blocking:
-        parts.append("Blocking:\n" + "\n".join(f"- {item}" for item in blocking))
-    if nits:
-        parts.append("Nits:\n" + "\n".join(f"- {item}" for item in nits))
+def _feedback_text(triggers: Sequence[Trigger]) -> str:
+    parts: list[str] = []
+    for trigger in triggers:
+        label = "Review" if trigger.review_state else "Comment"
+        state = f" ({trigger.review_state})" if trigger.review_state else ""
+        parts.append(f"{label}{state} by {trigger.author}:\n{trigger.body or ''}")
     return "\n\n".join(parts)
-
-
-def parse_verdict(text: str) -> Verdict | None:
-    try:
-        data = json.loads(text.strip())
-    except (json.JSONDecodeError, TypeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    value = data.get("verdict")
-    verdict: ReviewVerdict
-    if value == "approve":
-        verdict = "approve"
-    elif value == "request_changes":
-        verdict = "request_changes"
-    else:
-        return None
-    summary = data.get("summary")
-    blocking = _strings(data.get("blocking"))
-    nits = _strings(data.get("nits"))
-    if not isinstance(summary, str) or blocking is None or nits is None:
-        return None
-    clean = summary.strip()
-    return Verdict(
-        verdict=verdict,
-        summary=clean,
-        body=_body(clean, blocking, nits),
-        blocking=blocking,
-        nits=nits,
-    )
 
 
 class Reviewer:
     def __init__(
         self,
         *,
+        pool: asyncpg.Pool,
         settings: Settings,
         gh: Gh,
         executor: Executor,
     ) -> None:
+        self._pool = pool
         self._settings = settings
         self._gh = gh
         self._executor = executor
@@ -154,6 +120,14 @@ class Reviewer:
                 verdict.verdict,
                 verdict.body,
             )
+            owned = await review_ids_by(
+                self._gh,
+                task.repo,
+                self._settings.org,
+                pr_number,
+                self._settings.reviewer_login,
+            )
+            await mark_comments_seen(self._pool, task.id, owned)
             if verdict.verdict == "approve":
                 await mark_ready(
                     self._gh,
@@ -162,6 +136,31 @@ class Reviewer:
                     pr_number,
                 )
         return ReviewOutcome(run=result, run_id=run_id, verdict=verdict)
+
+    async def feedback_loop(
+        self,
+        pipeline: TaskPipeline,
+        task: Task,
+        prepared: Prepared,
+        guard: LoopGuard,
+        cancel: asyncio.Event | None,
+        triggers: Sequence[Trigger],
+    ) -> Task:
+        if task.pr_number is None:
+            raise GhError("cannot handle feedback for a task without a pull request number")
+        await mark_draft(self._gh, task.repo, self._settings.org, task.pr_number)
+        task, summary, check = await self._fix_and_push(
+            pipeline,
+            task,
+            prepared,
+            guard,
+            cancel,
+            summary="",
+            check=None,
+            review_body=_feedback_text(triggers),
+            increment_review_rounds=False,
+        )
+        return await self.review_loop(pipeline, task, prepared, guard, cancel, summary, check)
 
     async def review_loop(
         self,
@@ -196,35 +195,64 @@ class Reviewer:
                     summary=summary,
                     check=check,
                 )
-            task = await pipeline._transition(
-                task, State.FIXING_REVIEW, increment_review_rounds=True
-            )
-            prompt = review_fix_prompt(
+            task, summary, check = await self._fix_and_push(
+                pipeline,
+                task,
+                prepared,
+                guard,
+                cancel,
+                summary=summary,
+                check=check,
                 review_body=verdict.body,
-                previous_summary=summary,
-                hints=await self._executor.take_hints(task.id),
+                increment_review_rounds=True,
             )
-            task, result, run_id = await self._executor.agent_run(
-                task, prepared, role="fix", prompt=prompt, guard=guard, cancel=cancel
+
+    async def _fix_and_push(
+        self,
+        pipeline: TaskPipeline,
+        task: Task,
+        prepared: Prepared,
+        guard: LoopGuard,
+        cancel: asyncio.Event | None,
+        *,
+        summary: str,
+        check: CheckResult | None,
+        review_body: str,
+        increment_review_rounds: bool,
+    ) -> tuple[Task, str, CheckResult | None]:
+        task = await pipeline._transition(
+            task, State.FIXING_REVIEW, increment_review_rounds=increment_review_rounds
+        )
+        prompt = review_fix_prompt(
+            review_body=review_body,
+            previous_summary=summary,
+            hints=await self._executor.take_hints(task.id),
+        )
+        task, result, run_id = await self._executor.agent_run(
+            task, prepared, role="fix", prompt=prompt, guard=guard, cancel=cancel
+        )
+        if result.outcome != "completed":
+            await pipeline._stop(
+                task,
+                run_stop_reason(result, guard),
+                prepared=prepared,
+                summary=summary,
+                check=check,
             )
-            if result.outcome != "completed":
-                await pipeline._stop(
-                    task,
-                    run_stop_reason(result, guard),
-                    prepared=prepared,
-                    summary=summary,
-                    check=check,
-                )
-            summary = result.summary
-            task = await pipeline._transition(task, State.CHECKING)
-            task, summary, check = await self._executor.check_loop(
-                pipeline, task, prepared, guard, cancel, summary, run_id
-            )
-            task = await pipeline._transition(task, State.PUSHING)
-            task = await pipeline._delivery.push_and_open(task, prepared, summary, check)
-            if task.pr_number is None:
-                raise GhError("draft PR was not recorded")
-            task = await pipeline._transition(task, State.PR_OPEN, pr_number=task.pr_number)
+        summary = result.summary
+        task = await pipeline._transition(task, State.CHECKING)
+        task, summary, check = await self._executor.check_loop(
+            pipeline, task, prepared, guard, cancel, summary, run_id
+        )
+        task = await pipeline._transition(task, State.PUSHING)
+        task = await pipeline._delivery.push_and_open(task, prepared, summary, check)
+        if task.pr_number is None:
+            raise GhError("draft PR was not recorded")
+        return (
+            await pipeline._transition(task, State.PR_OPEN, pr_number=task.pr_number),
+            summary,
+            check,
+        )
 
     def _safe(self, text: str) -> str:
         return sanitize_text(

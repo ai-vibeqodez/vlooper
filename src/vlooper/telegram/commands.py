@@ -7,7 +7,7 @@ import asyncpg
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from vlooper.config import Settings
-from vlooper.db import get_task, insert_task
+from vlooper.db import add_hint, get_task, insert_task
 from vlooper.github.client import Gh, GhError
 from vlooper.github.scanner import Scanner
 from vlooper.logging import redact
@@ -223,15 +223,7 @@ class Commands:
         return [Reply(f"Hint added to task #{task.id}.")]
 
     async def _add_hint(self, task_id: int, hint: str) -> None:
-        await self._pool.execute(
-            """
-            INSERT INTO kv (key, value) VALUES ($1, jsonb_build_array($2::text))
-            ON CONFLICT (key) DO UPDATE
-            SET value = kv.value || EXCLUDED.value, updated_at = now()
-            """,
-            f"hint:{task_id}",
-            hint,
-        )
+        await add_hint(self._pool, task_id, hint)
 
     async def _logs(self, args: str) -> list[Reply]:
         tokens = args.split()

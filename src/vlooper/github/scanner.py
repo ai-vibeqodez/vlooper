@@ -1,7 +1,6 @@
 """Polling scanner for the four trigger types."""
 
 from typing import Any, cast
-from urllib.parse import urlencode
 
 import asyncpg
 
@@ -64,7 +63,7 @@ class Scanner:
         }
         for repo in await self.list_repos():
             triggers.extend(await self._scan_issues(repo))
-            prs = await self._api_all(f"repos/{self._repos.org}/{repo}/pulls", {"state": "open"})
+            prs = await self._gh.api_all(f"repos/{self._repos.org}/{repo}/pulls", {"state": "open"})
             triggers.extend(await self._scan_pr_work(repo, prs, tasks_by_pr))
             triggers.extend(await self._scan_pr_feedback(repo, prs, tasks_by_pr))
         for task in await blocked_issue_tasks(self._pool):
@@ -92,20 +91,8 @@ class Scanner:
                 repos.append(name)
         return repos
 
-    async def _api_all(self, path: str, params: dict[str, str]) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
-        for page in range(1, 51):
-            query = urlencode({**params, "per_page": "100", "page": str(page)})
-            data = await self._gh.run_json(["api", f"{path}?{query}"])
-            if not isinstance(data, list):
-                raise GhError(f"gh api {path} returned an unexpected payload")
-            items.extend(item for item in data if isinstance(item, dict))
-            if len(data) < 100:
-                return items
-        raise GhError(f"gh api {path} exceeded 50 pages")
-
     async def _scan_issues(self, repo: str) -> list[Trigger]:
-        items = await self._api_all(
+        items = await self._gh.api_all(
             f"repos/{self._repos.org}/{repo}/issues",
             {"state": "open", "assignee": self._bot_login},
         )
@@ -221,9 +208,9 @@ class Scanner:
             seen = await seen_comment_ids(self._pool, task.id)
             events: list[tuple[int, str, str, str | None]] = []
             base = f"repos/{self._repos.org}/{repo}"
-            for review in await self._api_all(f"{base}/pulls/{number}/reviews", {}):
+            for review in await self._gh.api_all(f"{base}/pulls/{number}/reviews", {}):
                 state = str(review.get("state") or "")
-                if state == "PENDING":
+                if state in {"PENDING", "APPROVED", "DISMISSED"}:
                     continue
                 events.append(
                     (
@@ -233,7 +220,7 @@ class Scanner:
                         state,
                     )
                 )
-            for comment in await self._api_all(f"{base}/pulls/{number}/comments", {}):
+            for comment in await self._gh.api_all(f"{base}/pulls/{number}/comments", {}):
                 events.append(
                     (
                         int(comment["id"]),
@@ -242,7 +229,7 @@ class Scanner:
                         None,
                     )
                 )
-            for comment in await self._api_all(f"{base}/issues/{number}/comments", {}):
+            for comment in await self._gh.api_all(f"{base}/issues/{number}/comments", {}):
                 events.append(
                     (
                         int(comment["id"]),
@@ -273,7 +260,7 @@ class Scanner:
 
     async def _scan_blocked_issue(self, task: Task) -> list[Trigger]:
         base = f"repos/{self._repos.org}/{task.repo}"
-        comments = await self._api_all(f"{base}/issues/{task.number}/comments", {})
+        comments = await self._gh.api_all(f"{base}/issues/{task.number}/comments", {})
         seen = await seen_comment_ids(self._pool, task.id)
         triggers: list[Trigger] = []
         for comment in sorted(comments, key=lambda item: int(item["id"])):

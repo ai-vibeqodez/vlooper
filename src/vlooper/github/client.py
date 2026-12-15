@@ -3,10 +3,11 @@
 import asyncio
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, NoReturn
+from urllib.parse import urlencode
 
 from vlooper.logging import redact
 
@@ -134,6 +135,25 @@ class Gh:
             return json.loads(output)
         except json.JSONDecodeError as exc:
             raise GhError(f"gh returned invalid JSON: {redact(output[:200])}") from exc
+
+    async def api_all(
+        self,
+        path: str,
+        params: Mapping[str, str] | None = None,
+        *,
+        role: TokenRole = TokenRole.ENGINEER,
+    ) -> list[dict[str, Any]]:
+        """GET every page of a REST list endpoint and return its object items."""
+        items: list[dict[str, Any]] = []
+        for page in range(1, 51):
+            query = urlencode({**(params or {}), "per_page": "100", "page": str(page)})
+            data = await self.run_json(["api", f"{path}?{query}"], role=role)
+            if not isinstance(data, list):
+                raise GhError(f"gh api {path} returned an unexpected payload")
+            items.extend(item for item in data if isinstance(item, dict))
+            if len(data) < 100:
+                return items
+        raise GhError(f"gh api {path} exceeded 50 pages")
 
     def _env(self, token: str) -> dict[str, str]:
         return {

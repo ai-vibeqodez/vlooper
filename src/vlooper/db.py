@@ -116,6 +116,18 @@ async def mark_comments_seen(pool: asyncpg.Pool, task_id: int, comment_ids: Iter
         )
 
 
+async def add_hint(pool: asyncpg.Pool, task_id: int, hint: str) -> None:
+    await pool.execute(
+        """
+        INSERT INTO kv (key, value) VALUES ($1, jsonb_build_array($2::text))
+        ON CONFLICT (key) DO UPDATE
+        SET value = kv.value || EXCLUDED.value, updated_at = now()
+        """,
+        f"hint:{task_id}",
+        hint,
+    )
+
+
 async def kv_get(pool: asyncpg.Pool, key: str) -> Any | None:
     value = await pool.fetchval("SELECT value FROM kv WHERE key = $1", key)
     return None if value is None else json.loads(value)

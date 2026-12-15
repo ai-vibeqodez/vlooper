@@ -66,12 +66,18 @@ quoted into a prompt.
 | # | Trigger | Condition |
 |---|---|---|
 | T1 | Issue work | Open issue, assignee `ai-vibeqodez`, author in whitelist |
-| T2 | PR feedback | Review or review comment on a PR owned by the bot, author `loktionov129` or `senior-architect`, not yet processed |
+| T2 | PR feedback | Review requesting changes or review comment on a PR owned by the bot, author `loktionov129` or `senior-architect`, not yet processed |
 | T3 | PR work | Open PR in our fork assigned to `ai-vibeqodez` |
 | T4 | Issue answer | Comment on a tracked issue from a whitelisted author while the task is `BLOCKED` |
 
 Feedback authored by `ai-vibeqodez` itself never triggers work; ignoring it is what stops
-the review-fixer loop from feeding on its own comments.
+the review-fixer loop from feeding on its own comments. Reviews posted by vLooper's own
+reviewer account are recorded as processed immediately, and approvals or dismissed reviews
+are not feedback.
+
+T2 feedback on a `READY` or `AWAITING_MERGE` task marks the PR draft, runs a fix round in
+the existing implementer session, then checks, pushes and re-reviews. A T4 answer is added
+as a hint and the task resumes the implementation pipeline.
 
 ### 3.3 Exclusions
 

@@ -205,6 +205,18 @@ def test_t2_feedback_watermark(
                     "state": "COMMENTED",
                     "body": "bot",
                 },
+                {
+                    "id": 105,
+                    "user": {"login": "loktionov129"},
+                    "state": "APPROVED",
+                    "body": "looks good",
+                },
+                {
+                    "id": 106,
+                    "user": {"login": "loktionov129"},
+                    "state": "DISMISSED",
+                    "body": "old",
+                },
             ],
         },
         {

@@ -41,6 +41,7 @@ src/vlooper/
     execute.py         # agent runs and the check/fix loop
     delivery.py        # workspace prep, push, draft PR, progress comments
     report.py          # sanitised PR body and progress text
+    verdict.py         # reviewer JSON answer parsing and formatting
     workspace.py       # clone, branch, rebase, diff, commit
     checks.py          # check-command detection and execution
     reviewer.py        # reviewer run + verdict validation + review post
@@ -201,9 +202,12 @@ re-asked once and then falls back to `request_changes` with the raw answer; the 
 cap stops the task; a guard trip during review stops it; a reviewer workspace edit is
 discarded and recorded as `reviewer_violation`. The reviewer uses the built-in `plan` agent
 and the escalated model, posts with the reviewer token, and only an approval marks the PR
-ready. Merge polling is now implemented; owner feedback (T2) and T4 remain later phases.
-Verified locally:
-`make ci` — 77 passed, 2 skipped. The live lab DoD run is pending the owner.
+ready. Merge polling is now implemented. Owner feedback (T2) and blocked-answer (T4)
+triggers are consumed by the worker: T2 marks the PR draft and runs fix/check/push/review,
+T4 adds the answer as a hint and resumes implementation. Reviewer-posted reviews are
+marked seen so they never re-enter as feedback; approvals and dismissed reviews are
+ignored. Verified locally: 2026-12-15 targeted trigger tests plus the full suite.
+The live lab DoD run is pending the owner.
 
 ## 7. Phase 6 — Telegram
 
@@ -226,8 +230,9 @@ creation and task queueing; `/status`, `/logs`, `/stop`, `/retry`, `/hint`, `/pa
 `/resume`; status card reuse with 5 s throttling and stop/retry/open-PR buttons; stopped
 alerts; hint injection into the next agent prompt; TZ-aware digest scheduling and digest
 content. The auth/billing/disk alert triggers belong to the Phase 7 error and disk work;
-owner feedback (T2) and T4 remain later phases. Verified locally:
-`make ci` — 97 passed, 2 skipped. The live Telegram DoD run is pending the owner.
+owner feedback (T2) and T4 are implemented in the worker (2026-12-15). Verified locally:
+2026-12-15 targeted trigger tests plus the full suite. The live Telegram DoD run is pending
+the owner.
 
 ## 8. Phase 7 — Hardening
 

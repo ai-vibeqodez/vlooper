@@ -12,15 +12,16 @@ from aiohttp import web
 
 from vlooper.agent.opencode import OpenCodeRunner
 from vlooper.config import ReposConfig, Settings, load_repos, load_settings
-from vlooper.db import create_pool, migrate, next_new_task
+from vlooper.db import create_pool, get_task, migrate, next_new_task
 from vlooper.github.client import Gh, GhAuthError, GhRateLimitError, rate_limit_delay
 from vlooper.github.scanner import Scanner
 from vlooper.http import create_app
 from vlooper.logging import configure_logging, redact
 from vlooper.maintenance import Maintenance
 from vlooper.model_providers import load_model_providers
+from vlooper.models import State, Task, Trigger
 from vlooper.pipeline.task import StatusCallback, TaskPipeline
-from vlooper.state import task_lease
+from vlooper.state import MERGE_WAIT_STATES, task_lease
 from vlooper.telegram.bot import TelegramApp
 from vlooper.telegram.control import Control
 
@@ -30,6 +31,28 @@ log = logging.getLogger("vlooper")
 async def _wait(stop: asyncio.Event, seconds: float) -> None:
     with contextlib.suppress(TimeoutError):
         await asyncio.wait_for(stop.wait(), timeout=seconds)
+
+
+async def _select_resume(
+    pool: asyncpg.Pool, triggers: list[Trigger]
+) -> tuple[Task, list[Trigger]] | None:
+    grouped: dict[int, list[Trigger]] = {}
+    for trigger in triggers:
+        if trigger.source in ("T2", "T4") and trigger.comment_id is not None:
+            grouped.setdefault(trigger.task_id, []).append(trigger)
+    for task_id, items in grouped.items():
+        task = await get_task(pool, task_id)
+        if task is None:
+            continue
+        if task.state is State.BLOCKED:
+            answers = [item for item in items if item.source == "T4"]
+            if answers:
+                return task, answers
+        elif task.state in MERGE_WAIT_STATES:
+            feedback = [item for item in items if item.source == "T2"]
+            if feedback:
+                return task, feedback
+    return None
 
 
 async def _worker_loop(
@@ -70,8 +93,9 @@ async def _worker_loop(
             await _wait(stop, settings.poll_interval)
             continue
         try:
-            await scanner.scan()
-            task = None if control.paused else await next_new_task(pool)
+            triggers = await scanner.scan()
+            resume = None if control.paused else await _select_resume(pool, triggers)
+            task = None if control.paused or resume is not None else await next_new_task(pool)
         except GhRateLimitError as exc:
             delay = rate_limit_delay(exc.reset_at, fallback=settings.poll_interval)
             log.warning("github rate limited; backing off", extra={"retry_after": delay})
@@ -93,22 +117,34 @@ async def _worker_loop(
             log.exception("github scan failed")
             await _wait(stop, settings.poll_interval)
             continue
-        if task is None:
+        if task is None and resume is None:
             await _wait(stop, settings.poll_interval)
             continue
-        async with task_lease(pool, task.id) as held:
+        current = resume[0] if resume is not None else task
+        assert current is not None
+        work_triggers = resume[1] if resume is not None else []
+        async with task_lease(pool, current.id) as held:
             if not held:
                 await _wait(stop, settings.poll_interval)
                 continue
-            cancel = control.begin(task.id)
+            cancel = control.begin(current.id)
             if stop.is_set():
                 cancel.set()
             try:
-                await workflow.run(task.id, cancel=cancel)
+                await workflow.run(current.id, triggers=work_triggers, cancel=cancel)
             except Exception:
-                log.exception("task failed outside the pipeline", extra={"task_id": task.id})
+                log.exception("task failed outside the pipeline", extra={"task_id": current.id})
+            else:
+                for trigger in work_triggers:
+                    try:
+                        await scanner.mark_seen(trigger)
+                    except Exception:
+                        log.exception(
+                            "trigger acknowledgement failed",
+                            extra={"task_id": current.id},
+                        )
             finally:
-                control.end(task.id)
+                control.end(current.id)
 
 
 async def _serve(settings: Settings, repos: ReposConfig) -> None:

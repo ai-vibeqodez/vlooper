@@ -40,8 +40,8 @@ the escalated model, one malformed JSON answer is re-asked, and the verdict is p
 real GitHub review with the reviewer token. Requested changes go back through the
 implementer session, local checks, a new push and a fresh review; the PR becomes ready only
 on approval, bounded by `MAX_REVIEW_ROUNDS`, and a reviewer that edits the workspace has its
-changes discarded and recorded. Owner review feedback (T2) and merge polling remain later
-phases.
+changes discarded and recorded. Merge polling finishes waiting tasks once a human merges
+the PR.
 
 Phase 6 adds the Telegram control surface: aiogram long polling with a deny-all middleware
 for the owner's private chat, the `/new` repository picker with issue creation and task
@@ -49,8 +49,11 @@ queueing, one throttled status card per task with stop/retry/open-PR buttons, `/
 tails, `/cost`, `/queue`, `/pause` and `/resume`, `/hint`, `/retry`, `/digest` and the rest
 of the SPEC command set. Digests are scheduled at `DIGEST_TIMES` in the configured `TZ`,
 stopped/failed/crash alerts are sent, and owner hints are stored in `kv` and injected into
-the next implement/fix prompt. The auth/billing/disk alert triggers landed in Phase 7; T2
-owner feedback, merge polling and T4 blocked-answer handling remain later phases.
+the next implement/fix prompt. The auth/billing/disk alert triggers landed in Phase 7.
+The worker also consumes T2 owner feedback on waiting PRs (marks the PR draft, runs a fix
+round, checks, pushes and re-reviews) and T4 answers on blocked issues (adds the answer as
+a hint and resumes implementation). Reviewer-posted reviews are recorded as processed so
+the bot never feeds on its own review output.
 
 Phase 7 adds the hardening pass: a DeepSeek 402 stops the current task with a `billing`
 alert and blocks new intake, a 429 or transport failure is retried once at the

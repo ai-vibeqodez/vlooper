@@ -205,6 +205,10 @@ def _rules(*, pr_comment: bool = False) -> list[dict[str, object]]:
         {"args": ["pr", "create"], "stdout": PR_URL},
         {"args": ["pr", "review"], "stdout": ""},
         {"args": ["pr", "ready"], "stdout": ""},
+        {
+            "args": ["api", "repos/ai-warevo/demo/pulls/"],
+            "stdout": [{"id": 501, "user": {"login": "senior-architect"}}],
+        },
         {"args": ["issue", "comment"], "stdout": ""},
     ]
     if pr_comment:
