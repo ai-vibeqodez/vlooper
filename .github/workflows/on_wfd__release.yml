@@ -78,6 +78,8 @@ jobs:
           load: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           # No provenance and no SBOM attestations, on purpose: each is a second manifest
           # per tag in GHCR and in every local pull (the smlq_sfw policy).
           provenance: false
@@ -88,3 +90,26 @@ jobs:
 
       - name: Push
         run: echo "${{ steps.meta.outputs.tags }}" | xargs -n1 docker push
+
+  cleanup_ghcr:
+    needs: images
+    if: needs.images.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # The image is single-platform, so one release is one package version (two tags).
+      # v3 input names: `account` takes the org name (or "user"), and `tag-selection: both`
+      # is the v3 equivalent of `untagged-only: false`. Keep the 5 newest versions and
+      # remove every older tagged or untagged one.
+      - name: Delete old GHCR image versions
+        uses: snok/container-retention-policy@d3bdcf5ce9b05f685154e4a16c39233b245e3d53 # v3.1.0
+        with:
+          account: ai-warevo
+          image-names: vlooper
+          keep-n-most-recent: 5
+          tag-selection: both
+          cut-off: 0d
+          token: ${{ secrets.GITHUB_TOKEN }}
